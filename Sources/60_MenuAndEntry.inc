@@ -396,7 +396,11 @@ static UIView *marqueeView(CGRect f) {
 @implementation FZTrainingMenu {
     UIButton *_icon;
     UIView *_panel;
-    UISegmentedControl *_tabs;
+    NSMutableArray<UIButton *> *_nav;
+    NSMutableDictionary<NSString *, UIView *> *_rowBg;
+    UIView *_card;
+    CGFloat _cardTop, _pageX, _pageY;
+    BOOL _wide;
     NSMutableArray<UIScrollView *> *_pages;
     UIScrollView *_cur;
     CGFloat _y, _pw;
@@ -449,28 +453,70 @@ static UIView *marqueeView(CGRect f) {
 }
 
 - (void)beginPage {
-    UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 92, _pw, _panel.bounds.size.height - 92)];
+    UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(_pageX, _pageY, _pw, _panel.bounds.size.height - _pageY - 10)];
     s.alwaysBounceVertical = YES;
+    s.showsVerticalScrollIndicator = NO;
     s.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     s.hidden = _pages.count != 0;
     [_panel addSubview:s];
     [_pages addObject:s];
     _cur = s;
-    _y = 4;
+    _y = 2;
+    _card = nil;
 }
 
-- (void)endPage { _cur.contentSize = CGSizeMake(_pw, _y + 320); }
+// A section is a rounded card; the rows that follow sit inside it until the next section starts.
+- (void)closeCard {
+    if (!_card) return;
+    _card.frame = CGRectMake(4, _cardTop, _pw - 8, _y - _cardTop + 6);
+    _card = nil;
+}
+
+- (void)endPage {
+    [self closeCard];
+    _cur.contentSize = CGSizeMake(_pw, _y + 320);
+}
 
 - (void)section:(NSString *)t {
-    UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(16, _y + 4, _pw - 32, 1)];
-    sep.backgroundColor = UC(0xFFFFFF, 0.08);
-    [_cur addSubview:sep];
-    [_cur addSubview:label(t, CGRectMake(16, _y + 12, _pw - 32, 16), 12, UIFontWeightBold, UC(0x8A8A99, 1))];
-    _y += 34;
+    [self closeCard];
+    if (_y > 4) _y += 8;
+    _cardTop = _y;
+    _card = [[UIView alloc] initWithFrame:CGRectMake(4, _y, _pw - 8, 40)];
+    _card.backgroundColor = UC(0xFFFFFF, 0.045);
+    _card.layer.cornerRadius = 20;
+    _card.layer.borderWidth = 1;
+    _card.layer.borderColor = UC(0xFFFFFF, 0.07).CGColor;
+    [_cur addSubview:_card];
+    [_cur addSubview:label(t.capitalizedString, CGRectMake(20, _y + 12, _pw - 40, 22), 16, UIFontWeightSemibold, UIColor.whiteColor)];
+    _y += 44;
+}
+
+- (UIView *)rowBg:(CGFloat)h {
+    UIView *r = [[UIView alloc] initWithFrame:CGRectMake(12, _y, _pw - 24, h)];
+    r.backgroundColor = UC(0xFFFFFF, 0.05);
+    r.layer.cornerRadius = 14;
+    r.layer.borderWidth = 1;
+    r.layer.borderColor = UC(0xFFFFFF, 0.04).CGColor;
+    [_cur addSubview:r];
+    return r;
+}
+
+// Switch rows light up blue while their switch is on.
+- (void)tintRows {
+    for (NSString *k in _switches) {
+        UIView *r = _rowBg[k];
+        UISwitch *sw = _switches[k];
+        if (!r || !sw) continue;
+        NSInteger want = sw.isOn ? 1 : 2;
+        if (r.tag == want) continue;
+        r.tag = want;
+        r.backgroundColor = sw.isOn ? UC(0x2B63AE, 0.55) : UC(0xFFFFFF, 0.05);
+        r.layer.borderColor = (sw.isOn ? UC(0x5DA0F0, 0.45) : UC(0xFFFFFF, 0.04)).CGColor;
+    }
 }
 
 - (UILabel *)note:(NSString *)t key:(NSString *)key {
-    UILabel *l = label(t, CGRectMake(16, _y, _pw - 32, 18), 12, UIFontWeightMedium, UC(0xB5B5C3, 1));
+    UILabel *l = label(t, CGRectMake(22, _y, _pw - 44, 18), 12, UIFontWeightMedium, UC(0x8D93A3, 1));
     [_cur addSubview:l];
     if (key) _status[key] = l;
     _y += 24;
@@ -479,12 +525,12 @@ static UIView *marqueeView(CGRect f) {
 
 - (UITextField *)makeField:(CGRect)f key:(NSString *)key text:(NSString *)text kb:(UIKeyboardType)kb {
     UITextField *t = [[UITextField alloc] initWithFrame:f];
-    t.backgroundColor = UC(0x2A2A35, 1);
+    t.backgroundColor = UC(0x0B0C10, 0.85);
     t.textColor = UIColor.whiteColor;
     t.font = [UIFont systemFontOfSize:14];
     t.layer.cornerRadius = 10;
     t.layer.borderWidth = 1;
-    t.layer.borderColor = UC(0xFFFFFF, 0.25).CGColor;
+    t.layer.borderColor = UC(0xFFFFFF, 0.12).CGColor;
     t.delegate = self;
     t.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
     t.leftViewMode = UITextFieldViewModeAlways;
@@ -500,22 +546,24 @@ static UIView *marqueeView(CGRect f) {
 }
 
 - (UITextField *)fld:(NSString *)title key:(NSString *)key text:(NSString *)text kb:(UIKeyboardType)kb {
-    CGFloat fw = _pw - 32, lw = fw * 0.46;
-    UILabel *l = label(title, CGRectMake(16, _y, lw - 6, 34), 13, UIFontWeightMedium, UC(0xB5B5C3, 1));
+    CGFloat fw = _pw - 24, lw = fw * 0.5;
+    [self rowBg:44];
+    UILabel *l = label(title, CGRectMake(22, _y + 5, lw - 14, 34), 13, UIFontWeightMedium, UIColor.whiteColor);
     l.adjustsFontSizeToFitWidth = YES;
     l.minimumScaleFactor = 0.7;
+    l.numberOfLines = 2;
     [_cur addSubview:l];
-    UITextField *t = [self makeField:CGRectMake(16 + lw, _y, fw - lw, 34) key:key text:text kb:kb];
-    _y += 42;
+    UITextField *t = [self makeField:CGRectMake(12 + lw, _y + 6, fw - lw - 10, 32) key:key text:text kb:kb];
+    _y += 50;
     return t;
 }
 
 - (UIButton *)btn:(NSString *)t color:(int)hex slot:(int)i of:(int)n block:(void (^)(void))blk {
-    CGFloat fw = _pw - 32, gap = 8, w = (fw - gap * (n - 1)) / n;
+    CGFloat fw = _pw - 40, gap = 8, w = (fw - gap * (n - 1)) / n;
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-    b.frame = CGRectMake(16 + i * (w + gap), _y, w, 36);
+    b.frame = CGRectMake(20 + i * (w + gap), _y, w, 38);
     b.backgroundColor = UC(hex, 1);
-    b.layer.cornerRadius = 10;
+    b.layer.cornerRadius = 12;
     b.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     b.titleLabel.adjustsFontSizeToFitWidth = YES;
     [b setTitle:t forState:UIControlStateNormal];
@@ -527,18 +575,20 @@ static UIView *marqueeView(CGRect f) {
     return b;
 }
 
-- (void)endRow { _y += 44; }
+- (void)endRow { _y += 46; }
 
 - (UISwitch *)sw:(NSString *)title block:(void (^)(BOOL))blk {
-    UILabel *l = label(title, CGRectMake(16, _y, _pw - 100, 31), 14, UIFontWeightMedium, UIColor.whiteColor);
+    UIView *row = [self rowBg:40];
+    _rowBg[title] = row;
+    UILabel *l = label(title, CGRectMake(22, _y + 4.5, _pw - 22 - 76, 31), 14, UIFontWeightMedium, UIColor.whiteColor);
     l.adjustsFontSizeToFitWidth = YES;
     l.minimumScaleFactor = 0.7;
     [_cur addSubview:l];
-    UISwitch *s = [[UISwitch alloc] initWithFrame:CGRectMake(_pw - 16 - 51, _y, 51, 31)];
+    UISwitch *s = [[UISwitch alloc] initWithFrame:CGRectMake(_pw - 73, _y + 4.5, 51, 31)];
     _switches[title] = s;
-    s.onTintColor = UC(0x1FA971, 1);
-    s.thumbTintColor = UIColor.blackColor;
-    s.backgroundColor = UC(0x2A2A35, 1);
+    s.onTintColor = UC(0x2F7BE0, 1);
+    s.thumbTintColor = UC(0xD9DCE3, 1);
+    s.backgroundColor = UC(0x2A2C35, 1);
     s.layer.cornerRadius = 15.5;
     [_cur addSubview:s];
     [self bind:s event:UIControlEventValueChanged block:^(id x) {
@@ -546,26 +596,39 @@ static UIView *marqueeView(CGRect f) {
         [self syncLive];
         blk(on);
         [self syncLive];
+        [self tintRows];
     }];
-    _y += 38;
+    _y += 46;
     return s;
 }
 
 - (UISegmentedControl *)seg:(NSArray *)items block:(void (^)(int))blk {
     UISegmentedControl *c = [[UISegmentedControl alloc] initWithItems:items];
-    c.frame = CGRectMake(16, _y, _pw - 32, 32);
+    c.frame = CGRectMake(20, _y, _pw - 40, 34);
     c.selectedSegmentIndex = 0;
-    c.backgroundColor = UC(0x2A2A35, 1);
-    c.selectedSegmentTintColor = UC(0x3B7DDD, 1);
-    [c setTitleTextAttributes:@{ NSForegroundColorAttributeName: UIColor.whiteColor } forState:UIControlStateNormal];
-    [c setTitleTextAttributes:@{ NSForegroundColorAttributeName: UIColor.blackColor } forState:UIControlStateSelected];
+    c.backgroundColor = UC(0x0B0C10, 0.85);
+    c.selectedSegmentTintColor = UC(0x2F7BE0, 1);
+    [c setTitleTextAttributes:@{ NSForegroundColorAttributeName: UC(0xB5BAC8, 1) } forState:UIControlStateNormal];
+    [c setTitleTextAttributes:@{ NSForegroundColorAttributeName: UIColor.whiteColor } forState:UIControlStateSelected];
     [_cur addSubview:c];
     [self bind:c event:UIControlEventValueChanged block:^(id x) {
         [self syncLive];
         blk((int)((UISegmentedControl *)x).selectedSegmentIndex);
     }];
-    _y += 42;
+    _y += 44;
     return c;
+}
+
+- (void)selectTab:(int)i {
+    [_panel endEditing:YES];
+    for (NSUInteger k = 0; k < _pages.count; k++) _pages[k].hidden = (k != (NSUInteger)i);
+    for (UIButton *b in _nav) {
+        BOOL on = b.tag == i;
+        UIColor *c = on ? UIColor.whiteColor : UC(0x7C8190, 1);
+        b.backgroundColor = on ? UC(0xFFFFFF, 0.10) : UIColor.clearColor;
+        ((UIImageView *)[b viewWithTag:101]).tintColor = c;
+        ((UILabel *)[b viewWithTag:102]).textColor = c;
+    }
 }
 
 - (void)syncLive {
@@ -975,11 +1038,11 @@ static UIView *marqueeView(CGRect f) {
     [self beginPage];
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
     [self section:@"MAP CHANGER"];
-    [self makeField:CGRectMake(16, _y, _pw - 32 - 74, 38) key:@"city" text:[ud stringForKey:@"fz_city"] ?: @"tokyo" kb:KBT];
+    [self makeField:CGRectMake(20, _y, _pw - 40 - 74, 38) key:@"city" text:[ud stringForKey:@"fz_city"] ?: @"tokyo" kb:KBT];
     UIButton *lb = [UIButton buttonWithType:UIButtonTypeCustom];
-    lb.frame = CGRectMake(_pw - 16 - 66, _y, 66, 38);
+    lb.frame = CGRectMake(_pw - 20 - 66, _y, 66, 38);
     lb.backgroundColor = UC(0x4A4A5A, 1);
-    lb.layer.cornerRadius = 10;
+    lb.layer.cornerRadius = 12;
     lb.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     [lb setTitle:@"List" forState:UIControlStateNormal];
     [lb setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
@@ -1411,6 +1474,7 @@ static UIView *marqueeView(CGRect f) {
         }
     }
     if (gRailBounceRun) [self bounceStatus];
+    [self tintRows];
     if (fl[F_NOPULL2]) setBoundaryLane(YES);
     if (gMacRec || gMacPlay) [self st:@"mac" set:gMacPlay ? [NSString stringWithFormat:@"Playing %d / %d", gMacIdx, gMacN] : [NSString stringWithFormat:@"Recording: %d events", gMacN]];
     if (gCamRot || gCamPosOn || gFirstPerson || gFreecam || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2])
@@ -1593,6 +1657,7 @@ static UIView *marqueeView(CGRect f) {
     _status = [NSMutableDictionary new];
     _blocks = [NSMutableDictionary new];
     _switches = [NSMutableDictionary new];
+    _rowBg = [NSMutableDictionary new];
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
     if ([ud objectForKey:@"fz_seed"]) gSeed = (int)[ud integerForKey:@"fz_seed"];
     if ([ud objectForKey:@"fz_tapact"]) gTapAction = (int)[ud integerForKey:@"fz_tapact"];
@@ -1619,63 +1684,127 @@ static UIView *marqueeView(CGRect f) {
     }
 #endif
     if (![_icon imageForState:UIControlStateNormal]) {
-        [_icon setTitle:@"FZ" forState:UIControlStateNormal];
+        [_icon setTitle:@"T" forState:UIControlStateNormal];
         _icon.titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     }
     [_icon addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
     [_icon addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panIcon:)]];
     [w addSubview:_icon];
 
-    CGFloat pw = MIN(w.bounds.size.width - 24, 340), ph = MIN(640, w.bounds.size.height - 110);
-    _pw = pw;
-    _panel = [[UIView alloc] initWithFrame:CGRectMake((w.bounds.size.width - pw) / 2, 60, pw, ph)];
-    _panel.backgroundColor = UC(0x15151D, 0.97);
-    _panel.layer.cornerRadius = 18;
+    BOOL wide = w.bounds.size.width >= 700;      // iPad / large windows get the wide layout
+    CGFloat pw = wide ? MIN(w.bounds.size.width - 48, 780) : MIN(w.bounds.size.width - 16, 430);
+    CGFloat ph = MIN(wide ? 640 : 660, w.bounds.size.height - (wide ? 100 : 110));
+    CGFloat sbW = wide ? 176 : 58, topH = 56;
+    _wide = wide;
+    _pageX = sbW + 16;
+    _pageY = topH;
+    _pw = pw - _pageX - 8;
+    _panel = [[UIView alloc] initWithFrame:CGRectMake((w.bounds.size.width - pw) / 2, wide ? 50 : 60, pw, ph)];
+    _panel.backgroundColor = UIColor.clearColor;
+    _panel.layer.cornerRadius = 28;
     _panel.hidden = YES;
     _panel.layer.borderWidth = 1;
-    _panel.layer.borderColor = UC(0xFFFFFF, 0.4).CGColor;
+    _panel.layer.borderColor = UC(0xFFFFFF, 0.12).CGColor;
     _panel.layer.shadowColor = UIColor.blackColor.CGColor;
-    _panel.layer.shadowOpacity = 0.5;
-    _panel.layer.shadowRadius = 12;
-    _panel.layer.shadowOffset = CGSizeMake(0, 4);
+    _panel.layer.shadowOpacity = 0.55;
+    _panel.layer.shadowRadius = 18;
+    _panel.layer.shadowOffset = CGSizeMake(0, 6);
 
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pw, 56)];
-    header.backgroundColor = UC(0x15151D, 1);
-    header.layer.cornerRadius = 18;
-    header.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-    [header addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panPanel:)]];
-    [header addSubview:label(@"Tutel's iOS Menu", CGRectMake(16, 8, pw - 70, 24), 18, UIFontWeightBold, UIColor.whiteColor)];
-    [header addSubview:label(@"by Tutel", CGRectMake(16, 32, pw - 70, 16), 12, UIFontWeightMedium, UC(0x7FD6C2, 1))];
-    [header addSubview:marqueeView(CGRectMake(74, 32, pw - 74 - 56, 16))];
+    // glass background
+    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
+    blur.frame = _panel.bounds;
+    blur.layer.cornerRadius = 28;
+    blur.clipsToBounds = YES;
+    blur.userInteractionEnabled = NO;
+    [_panel addSubview:blur];
+    UIView *tint = [[UIView alloc] initWithFrame:_panel.bounds];
+    tint.backgroundColor = UC(0x07080B, 0.74);
+    tint.layer.cornerRadius = 28;
+    tint.userInteractionEnabled = NO;
+    [_panel addSubview:tint];
+
+    // sidebar: logo, name, navigation
+    UIView *side = [[UIView alloc] initWithFrame:CGRectMake(8, 8, sbW, ph - 16)];
+    side.backgroundColor = UC(0xFFFFFF, 0.04);
+    side.layer.cornerRadius = 22;
+    side.layer.borderWidth = 1;
+    side.layer.borderColor = UC(0xFFFFFF, 0.06).CGColor;
+    [_panel addSubview:side];
+
+    UIImageView *logo = [[UIImageView alloc] initWithFrame:CGRectMake(wide ? 14 : (sbW - 40) / 2, 14, 40, 40)];
+    logo.backgroundColor = UC(0x2A2C35, 1);
+    logo.layer.cornerRadius = 20;
+    logo.clipsToBounds = YES;
+    logo.contentMode = UIViewContentModeScaleAspectFill;
+    logo.image = [_icon imageForState:UIControlStateNormal];
+    if (!logo.image) {
+        UILabel *t = label(@"T", logo.bounds, 20, UIFontWeightBold, UIColor.whiteColor);
+        t.textAlignment = NSTextAlignmentCenter;
+        [logo addSubview:t];
+    }
+    [side addSubview:logo];
+    if (wide) {
+        UILabel *nm = label(@"Tutel's iOS Menu", CGRectMake(62, 12, sbW - 70, 38), 15, UIFontWeightBold, UIColor.whiteColor);
+        nm.numberOfLines = 2;
+        [side addSubview:nm];
+        [side addSubview:label(@"by Tutel", CGRectMake(62, 50, sbW - 70, 14), 11, UIFontWeightMedium, UC(0x8D93A3, 1))];
+    }
+
+    NSArray *navNames = @[@"Run", @"Player", @"World", @"Visual", @"Mods"];
+    NSArray *navIcons = @[@"play.fill", @"person.fill", @"globe", @"eye.fill", @"slider.horizontal.3"];
+    _nav = [NSMutableArray new];
+    CGFloat ny = wide ? 78 : 66, nh = wide ? 44 : 54, nbw = sbW - (wide ? 16 : 8);
+    for (int i = 0; i < 5; i++) {
+        UIButton *nb = [UIButton buttonWithType:UIButtonTypeCustom];
+        nb.frame = CGRectMake(wide ? 8 : 4, ny + i * (nh + 6), nbw, nh);
+        nb.layer.cornerRadius = 14;
+        nb.tag = i;
+        UIImage *im = [[UIImage systemImageNamed:navIcons[i]] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        UIImageView *iv = [[UIImageView alloc] initWithImage:im];
+        iv.contentMode = UIViewContentModeScaleAspectFit;
+        iv.frame = wide ? CGRectMake(14, (nh - 20) / 2, 20, 20) : CGRectMake((nbw - 20) / 2, 8, 20, 20);
+        iv.tag = 101;
+        [nb addSubview:iv];
+        UILabel *tl = label(navNames[i], wide ? CGRectMake(44, 0, nbw - 48, nh) : CGRectMake(0, 31, nbw, 14),
+                            wide ? 14 : 10, UIFontWeightMedium, UC(0x7C8190, 1));
+        tl.textAlignment = wide ? NSTextAlignmentLeft : NSTextAlignmentCenter;
+        tl.adjustsFontSizeToFitWidth = YES;
+        tl.minimumScaleFactor = 0.8;
+        tl.tag = 102;
+        [nb addSubview:tl];
+        [side addSubview:nb];
+        [_nav addObject:nb];
+        [self bind:nb event:UIControlEventTouchUpInside block:^(id s) { [self selectTab:(int)((UIButton *)s).tag]; }];
+    }
+
+    // top bar: drag handle, title / credits, close
+    UIView *drag = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pw, topH)];
+    [drag addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panPanel:)]];
+    [_panel addSubview:drag];
+    CGFloat tx = sbW + 20, tw = pw - tx - 56;
+    if (wide) {
+        [_panel addSubview:marqueeView(CGRectMake(tx, 20, tw, 16))];
+    } else {
+        [_panel addSubview:label(@"Tutel's iOS Menu", CGRectMake(tx, 9, tw, 22), 17, UIFontWeightBold, UIColor.whiteColor)];
+        [_panel addSubview:label(@"by Tutel", CGRectMake(tx, 33, 46, 14), 11, UIFontWeightMedium, UC(0x8D93A3, 1))];
+        [_panel addSubview:marqueeView(CGRectMake(tx + 46, 32, tw - 46, 16))];
+    }
     UIButton *x = [UIButton buttonWithType:UIButtonTypeCustom];
     x.frame = CGRectMake(pw - 46, 12, 32, 32);
-    x.backgroundColor = UC(0x2A2A35, 1);
+    x.backgroundColor = UC(0xFFFFFF, 0.08);
     x.layer.cornerRadius = 16;
-    [x setTitle:@"X" forState:UIControlStateNormal];
-    [x setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    [header addSubview:x];
+    UIImage *xi = [[UIImage systemImageNamed:@"xmark"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    if (xi) { [x setImage:xi forState:UIControlStateNormal]; x.tintColor = UIColor.whiteColor; }
+    else { [x setTitle:@"X" forState:UIControlStateNormal]; [x setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; }
+    [_panel addSubview:x];
     [self bind:x event:UIControlEventTouchUpInside block:^(id s) { [self toggle]; }];
-    [_panel addSubview:header];
-
-    _tabs = [[UISegmentedControl alloc] initWithItems:@[@"Run", @"Player", @"World", @"Visual", @"Mods"]];
-    _tabs.frame = CGRectMake(12, 58, pw - 24, 30);
-    _tabs.selectedSegmentIndex = 0;
-    _tabs.backgroundColor = UC(0x2A2A35, 1);
-    _tabs.selectedSegmentTintColor = UC(0x3B7DDD, 1);
-    [_tabs setTitleTextAttributes:@{ NSForegroundColorAttributeName: UIColor.whiteColor } forState:UIControlStateNormal];
-    [_tabs setTitleTextAttributes:@{ NSForegroundColorAttributeName: UIColor.blackColor } forState:UIControlStateSelected];
-    [_panel addSubview:_tabs];
-    [self bind:_tabs event:UIControlEventValueChanged block:^(id s) {
-        NSInteger i = ((UISegmentedControl *)s).selectedSegmentIndex;
-        [self->_panel endEditing:YES];
-        for (NSUInteger k = 0; k < self->_pages.count; k++) self->_pages[k].hidden = (k != (NSUInteger)i);
-    }];
 
     [self buildRun];
     [self buildPlayer];
     [self buildWorld];
     [self buildVisual];
     [self buildMods];
+    [self selectTab:0];
     CGFloat WW = w.bounds.size.width, HH = w.bounds.size.height;
     _joy = [[FZJoystick alloc] initWithFrame:CGRectMake(20, HH - 190, 130, 130)];
     _joy.hidden = YES;
