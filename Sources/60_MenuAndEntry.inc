@@ -388,6 +388,29 @@ static UIView *marqueeView(CGRect f) {
 }
 @end
 
+// ---- Current seed without hooks: read the game's own seed getter ----
+static int gDirectSeed = 0, gSeedState = 0;      // state: 0 nothing yet, 3 read directly, 4 changes on every read, 5 no getter
+static void curSeedPoll(void) {
+    if (!il2cppReady() || !seedSetup()) return;
+    static void *mGet;
+    if (!mGet) mGet = il2cpp_class_get_method_from_name(kRoute, "get_Seed", 0);
+    if (!mGet) { gSeedState = 5; return; }
+    uint64_t len = 0;
+    void **items = findAll(kRoute, &len);
+    BOOL sawRandom = NO;
+    for (uint64_t i = 0; i < len; i++) {
+        void *cfg = items[i];
+        if (!cfg) continue;
+        void *r1 = callM(mGet, cfg, NULL);
+        void *r2 = callM(mGet, cfg, NULL);
+        if (!r1 || !r2) continue;
+        int a = intOf(r1), b = intOf(r2);
+        if (a == b && a != 0) { gDirectSeed = a; gSeedState = 3; return; }   // stable value: this is the seed
+        if (a != b) sawRandom = YES;
+    }
+    gSeedState = sawRandom ? 4 : 0;
+}
+
 // ---- Theme (changed from the Settings tab) ----
 static int gThAcc = 0x7C4DDB, gThHi = 0xB79CFF, gThDeep = 0x0B0714;
 static float gThAlpha = 0.80f;
@@ -792,6 +815,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     [_cur addSubview:curSeed];
     _status[@"curseed"] = curSeed;
     _y += 46;
+    [self note:@"Start a run to read the seed" key:@"curseednote"];
     [self fld:@"Seed" key:@"seed" text:[NSString stringWithFormat:@"%d", gSeed] kb:KBN];
     [self sw:@"Lock seed" block:^(BOOL on) {
         if (!on) {
@@ -1682,7 +1706,20 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         else if (hr < 0) seedTries = 999;                  // no hook engine on this device
     }
     if (gLastSeed) seedHooked = YES;
-    [self st:@"curseed" set:gLastSeed ? [NSString stringWithFormat:@"%d", gLastSeed] : @"-"];
+    {
+        NSString *val = @"-", *note = @"Start a run to read the seed";
+        if (gLastSeed) { val = [NSString stringWithFormat:@"%d", gLastSeed]; note = @"Seed the game is using"; }
+        else if (gLock) { val = [NSString stringWithFormat:@"%d", gSeed]; note = @"Locked seed (the game is using this)"; }
+        else {
+            static int pollSkip = 0;
+            if ((pollSkip++ & 1) == 0) curSeedPoll();
+            if (gSeedState == 3) { val = [NSString stringWithFormat:@"%d", gDirectSeed]; note = @"Seed the game is using"; }
+            else if (gSeedState == 4) note = @"This build picks a new seed on every read, so it can't be shown. Lock a seed to see it";
+            else if (gSeedState == 5) note = @"Seed getter not found in this game version";
+        }
+        [self st:@"curseed" set:val];
+        [self st:@"curseednote" set:note];
+    }
     if (gMacRec || gMacPlay) [self st:@"mac" set:gMacPlay ? [NSString stringWithFormat:@"Playing %d / %d", gMacIdx, gMacN] : [NSString stringWithFormat:@"Recording: %d events", gMacN]];
     if (gCamRot || gCamPosOn || gFirstPerson || gFreecam || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2])
         [self st:@"cam" set:[NSString stringWithFormat:@"Camera hook: %s | calls %d", hookInstalled(F_CAM) ? "installed" : "NOT installed", gCamHookCalls]];
