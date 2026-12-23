@@ -399,7 +399,7 @@ static int mixHex(int a, int b, float t) {
     int bl = (int)((a & 255) * (1 - t) + (b & 255) * t);
     return (r << 16) | (g << 8) | bl;
 }
-static BOOL parseHex(NSString *s, int *out) {
+static BOOL thParseHex(NSString *s, int *out) {
     NSString *t = [[s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
     if ([t hasPrefix:@"#"]) t = [t substringFromIndex:1];
     else if ([t hasPrefix:@"0x"]) t = [t substringFromIndex:2];
@@ -1446,9 +1446,9 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     [self fld:@"Menu opacity (0.4 to 1)" key:@"th_alpha" text:[NSString stringWithFormat:@"%.2f", gThAlpha] kb:KBN];
     [self btn:@"Apply colors" color:0x3B7DDD slot:0 of:1 block:^{
         int a, h, d;
-        if (!parseHex([self fv:@"th_acc"], &a)) { [self st:@"theme" set:@"Accent must be 6 hex digits, like 7C4DDB"]; return; }
-        if (!parseHex([self fv:@"th_hi"], &h)) { [self st:@"theme" set:@"Highlight must be 6 hex digits, like B79CFF"]; return; }
-        if (!parseHex([self fv:@"th_deep"], &d)) { [self st:@"theme" set:@"Menu color must be 6 hex digits, like 0B0714"]; return; }
+        if (!thParseHex([self fv:@"th_acc"], &a)) { [self st:@"theme" set:@"Accent must be 6 hex digits, like 7C4DDB"]; return; }
+        if (!thParseHex([self fv:@"th_hi"], &h)) { [self st:@"theme" set:@"Highlight must be 6 hex digits, like B79CFF"]; return; }
+        if (!thParseHex([self fv:@"th_deep"], &d)) { [self st:@"theme" set:@"Menu color must be 6 hex digits, like 0B0714"]; return; }
         gThAlpha = clampf([self ff:@"th_alpha" def:0.8f], 0.4f, 1.f);
         [self setThemeAcc:a hi:h deep:d];
         [self st:@"theme" set:@"Custom colors applied"];
@@ -1466,7 +1466,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         gThAlpha = 0.80f;
         gThBlur = YES;
         self->_fields[@"th_alpha"].text = @"0.80";
-        self->_switches[@"Glass blur"].on = YES;
+        ((UISwitch *)self->_switches[@"Glass blur"]).on = YES;
         [self setThemeAcc:0x7C4DDB hi:0xB79CFF deep:0x0B0714];
         [self st:@"theme" set:@"Theme reset to default purple"];
     }];
