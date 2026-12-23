@@ -388,12 +388,35 @@ static UIView *marqueeView(CGRect f) {
 }
 @end
 
-// ---- Dark purple palette ----
-#define PUR_ACC  0x7C4DDB    // switches, selection, buttons
-#define PUR_MID  0x5B2FB0    // lit rows
-#define PUR_HI   0xB79CFF    // light purple for borders and accents
-#define PUR_DEEP 0x0B0714    // window tint
-#define PUR_TXT  0xA99BD0    // secondary text
+// ---- Theme (changed from the Settings tab) ----
+static int gThAcc = 0x7C4DDB, gThHi = 0xB79CFF, gThDeep = 0x0B0714;
+static float gThAlpha = 0.80f;
+static BOOL gThBlur = YES;
+
+static int mixHex(int a, int b, float t) {
+    int r = (int)(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
+    int g = (int)(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
+    int bl = (int)((a & 255) * (1 - t) + (b & 255) * t);
+    return (r << 16) | (g << 8) | bl;
+}
+static BOOL parseHex(NSString *s, int *out) {
+    NSString *t = [[s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
+    if ([t hasPrefix:@"#"]) t = [t substringFromIndex:1];
+    else if ([t hasPrefix:@"0x"]) t = [t substringFromIndex:2];
+    if (t.length != 6) return NO;
+    unsigned v = 0;
+    NSScanner *sc = [NSScanner scannerWithString:t];
+    if (![sc scanHexInt:&v] || !sc.isAtEnd) return NO;
+    *out = (int)v;
+    return YES;
+}
+static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier = role; return v; }
+
+#define PUR_ACC  gThAcc                      // switches, selection, buttons
+#define PUR_MID  mixHex(gThAcc, 0x000000, 0.28f)   // lit rows
+#define PUR_HI   gThHi                       // borders and accents
+#define PUR_DEEP gThDeep                     // window tint
+#define PUR_TXT  mixHex(gThHi, 0xB4B4BE, 0.5f)     // secondary text
 
 @interface FZTrainingMenu : NSObject <UITextFieldDelegate, UIGestureRecognizerDelegate>
 + (instancetype)shared;
@@ -408,6 +431,9 @@ static UIView *marqueeView(CGRect f) {
     UIView *_card;
     CGFloat _cardTop, _pageX, _pageY;
     BOOL _wide;
+    int _curTab;
+    UIView *_tintView;
+    UIView *_blurView;
     NSMutableArray<UIScrollView *> *_pages;
     UIScrollView *_cur;
     CGFloat _y, _pw;
@@ -460,10 +486,11 @@ static UIView *marqueeView(CGRect f) {
 }
 
 - (void)beginPage {
-    NSArray *titles = @[@"Run", @"Player", @"World", @"Visual", @"Mods"];
+    NSArray *titles = @[@"Run", @"Player", @"World", @"Visual", @"Mods", @"Settings"];
     NSArray *subs = @[@"Seed, teleport, timing and macros", @"Physics, movement and rail snap",
-                      @"Maps, trains, pickups and camera", @"ESP, chams and HUD", @"God mode, challenges and audio"];
-    NSUInteger idx = MIN(_pages.count, (NSUInteger)4);
+                      @"Maps, trains, pickups and camera", @"ESP, chams and HUD", @"God mode, challenges and audio",
+                      @"Menu colors and look"];
+    NSUInteger idx = MIN(_pages.count, (NSUInteger)5);
     UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(_pageX, _pageY, _pw, _panel.bounds.size.height - _pageY - 10)];
     s.alwaysBounceVertical = YES;
     s.showsVerticalScrollIndicator = NO;
@@ -473,7 +500,7 @@ static UIView *marqueeView(CGRect f) {
     [_pages addObject:s];
     _cur = s;
     [s addSubview:label(titles[idx], CGRectMake(16, 0, _pw - 32, 28), 24, UIFontWeightBold, UIColor.whiteColor)];
-    [s addSubview:label(subs[idx], CGRectMake(16, 28, _pw - 32, 16), 12, UIFontWeightMedium, UC(PUR_TXT, 1))];
+    [s addSubview:themed(label(subs[idx], CGRectMake(16, 28, _pw - 32, 16), 12, UIFontWeightMedium, UC(PUR_TXT, 1)), @"th.note")];
     _y = 56;
     _card = nil;
 }
@@ -506,15 +533,17 @@ static UIView *marqueeView(CGRect f) {
     _card.layer.cornerRadius = 20;
     _card.layer.borderWidth = 1;
     _card.layer.borderColor = UC(PUR_HI, 0.14).CGColor;
+    themed(_card, @"th.card");
     [_cur addSubview:_card];
     UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(18, _y + 16, 4, 16)];
     bar.backgroundColor = UC(PUR_HI, 1);
     bar.layer.cornerRadius = 2;
+    themed(bar, @"th.bar");
     [_cur addSubview:bar];
     [_cur addSubview:label(head.capitalizedString, CGRectMake(30, _y + 12, _pw - 52, 24), 16, UIFontWeightSemibold, UIColor.whiteColor)];
     _y += 44;
     if (cap.length) {
-        UILabel *c = label(cap, CGRectMake(30, _y - 8, _pw - 52, 14), 11, UIFontWeightMedium, UC(PUR_TXT, 1));
+        UILabel *c = themed(label(cap, CGRectMake(30, _y - 8, _pw - 52, 14), 11, UIFontWeightMedium, UC(PUR_TXT, 1)), @"th.note");
         [_cur addSubview:c];
         _y += 10;
     }
@@ -526,6 +555,7 @@ static UIView *marqueeView(CGRect f) {
     r.layer.cornerRadius = 14;
     r.layer.borderWidth = 1;
     r.layer.borderColor = UC(PUR_HI, 0.10).CGColor;
+    themed(r, @"th.row");
     [_cur addSubview:r];
     return r;
 }
@@ -545,7 +575,7 @@ static UIView *marqueeView(CGRect f) {
 }
 
 - (UILabel *)note:(NSString *)t key:(NSString *)key {
-    UILabel *l = label(t, CGRectMake(22, _y, _pw - 44, 18), 12, UIFontWeightMedium, UC(PUR_TXT, 1));
+    UILabel *l = themed(label(t, CGRectMake(22, _y, _pw - 44, 18), 12, UIFontWeightMedium, UC(PUR_TXT, 1)), @"th.note");
     [_cur addSubview:l];
     if (key) _status[key] = l;
     _y += 24;
@@ -588,7 +618,8 @@ static UIView *marqueeView(CGRect f) {
 }
 
 - (UIButton *)btn:(NSString *)t color:(int)hex slot:(int)i of:(int)n block:(void (^)(void))blk {
-    if (hex == 0x3B7DDD) hex = 0x6D3FD1;                 // default blue buttons become purple
+    BOOL accentBtn = hex == 0x3B7DDD;                      // default buttons follow the accent colour
+    if (accentBtn) hex = gThAcc;
     CGFloat fw = _pw - 24, gap = 8, w = (fw - gap * (n - 1)) / n;
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
     b.frame = CGRectMake(12 + i * (w + gap), _y, w, 38);
@@ -600,6 +631,7 @@ static UIView *marqueeView(CGRect f) {
     CGFloat bw0 = 0;
     [b.backgroundColor getWhite:&bw0 alpha:NULL];
     [b setTitleColor:bw0 > 0.6 ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateNormal];
+    if (accentBtn) themed(b, @"th.btn");
     [_cur addSubview:b];
     [self bind:b event:UIControlEventTouchUpInside block:^(id s) { blk(); }];
     return b;
@@ -650,6 +682,7 @@ static UIView *marqueeView(CGRect f) {
 }
 
 - (void)selectTab:(int)i {
+    _curTab = i;
     [_panel endEditing:YES];
     for (NSUInteger k = 0; k < _pages.count; k++) _pages[k].hidden = (k != (NSUInteger)i);
     for (UIButton *b in _nav) {
@@ -753,6 +786,7 @@ static UIView *marqueeView(CGRect f) {
     curSeed.layer.borderWidth = 1;
     curSeed.layer.borderColor = UC(PUR_HI, 0.25).CGColor;
     curSeed.clipsToBounds = YES;
+    themed(curSeed, @"th.pill");
     curSeed.adjustsFontSizeToFitWidth = YES;
     curSeed.minimumScaleFactor = 0.6;
     [_cur addSubview:curSeed];
@@ -1088,7 +1122,8 @@ static UIView *marqueeView(CGRect f) {
     [self makeField:CGRectMake(12, _y, _pw - 24 - 74, 38) key:@"city" text:[ud stringForKey:@"fz_city"] ?: @"tokyo" kb:KBT];
     UIButton *lb = [UIButton buttonWithType:UIButtonTypeCustom];
     lb.frame = CGRectMake(_pw - 12 - 66, _y, 66, 38);
-    lb.backgroundColor = UC(0x3F2F6E, 1);
+    lb.backgroundColor = UC(mixHex(gThAcc, 0x000000, 0.45f), 1);
+    themed(lb, @"th.btn2");
     lb.layer.cornerRadius = 12;
     lb.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     [lb setTitle:@"List" forState:UIControlStateNormal];
@@ -1322,6 +1357,120 @@ static UIView *marqueeView(CGRect f) {
     [self section:@"HUD"];
     [self sw:@"HUD (FPS / run / position / seed)" block:^(BOOL on) { [self setHud:on]; }];
     [self sw:@"List active features under HUD" block:^(BOOL on) { gHudList = on; }].on = YES;
+    [self endPage];
+}
+
+// Recolours everything that was tagged with a theme role.
+- (void)themeWalk:(UIView *)v {
+    NSString *role = v.accessibilityIdentifier;
+    if ([v isKindOfClass:UITextField.class]) {
+        v.backgroundColor = UC(mixHex(gThDeep, 0x000000, 0.4f), 0.9);
+        v.layer.borderColor = UC(PUR_HI, 0.25).CGColor;
+    } else if ([v isKindOfClass:UISwitch.class]) {
+        ((UISwitch *)v).onTintColor = UC(PUR_ACC, 1);
+    } else if ([v isKindOfClass:UISegmentedControl.class]) {
+        ((UISegmentedControl *)v).selectedSegmentTintColor = UC(PUR_ACC, 1);
+        v.backgroundColor = UC(mixHex(gThDeep, 0x000000, 0.4f), 0.9);
+    } else if ([role hasPrefix:@"th."]) {
+        if ([role isEqualToString:@"th.card"]) { v.backgroundColor = UC(PUR_HI, 0.05); v.layer.borderColor = UC(PUR_HI, 0.14).CGColor; }
+        else if ([role isEqualToString:@"th.bar"]) v.backgroundColor = UC(PUR_HI, 1);
+        else if ([role isEqualToString:@"th.row"]) { v.backgroundColor = UC(PUR_HI, 0.06); v.layer.borderColor = UC(PUR_HI, 0.10).CGColor; }
+        else if ([role isEqualToString:@"th.note"]) ((UILabel *)v).textColor = UC(PUR_TXT, 1);
+        else if ([role isEqualToString:@"th.hi"]) ((UILabel *)v).textColor = UC(PUR_HI, 1);
+        else if ([role isEqualToString:@"th.btn"]) v.backgroundColor = UC(PUR_ACC, 1);
+        else if ([role isEqualToString:@"th.btn2"]) v.backgroundColor = UC(mixHex(gThAcc, 0x000000, 0.45f), 1);
+        else if ([role isEqualToString:@"th.side"]) { v.backgroundColor = UC(PUR_HI, 0.06); v.layer.borderColor = UC(PUR_HI, 0.16).CGColor; }
+        else if ([role isEqualToString:@"th.logo"]) v.layer.borderColor = UC(PUR_HI, 0.6).CGColor;
+        else if ([role isEqualToString:@"th.close"]) v.backgroundColor = UC(PUR_HI, 0.16);
+        else if ([role isEqualToString:@"th.pill"]) { v.backgroundColor = UC(mixHex(gThDeep, 0x000000, 0.4f), 0.9); v.layer.borderColor = UC(PUR_HI, 0.25).CGColor; }
+    }
+    for (UIView *c in v.subviews) [self themeWalk:c];
+}
+
+- (void)applyTheme {
+    _panel.layer.borderColor = UC(PUR_HI, 0.32).CGColor;
+    _panel.layer.shadowColor = UC(PUR_ACC, 1).CGColor;
+    _tintView.backgroundColor = UC(PUR_DEEP, gThAlpha);
+    _blurView.hidden = !gThBlur;
+    _icon.backgroundColor = UC(mixHex(gThDeep, 0x2A1A50, 0.5f), 0.9);
+    _icon.layer.borderColor = UC(PUR_HI, 0.65).CGColor;
+    [self themeWalk:_panel];
+    for (UIView *r in _rowBg.allValues) r.tag = 0;     // let switch rows re-evaluate their lit colour
+    [self tintRows];
+    [self selectTab:_curTab];
+}
+
+- (void)saveTheme {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    [ud setInteger:gThAcc forKey:@"fz_th_acc"];
+    [ud setInteger:gThHi forKey:@"fz_th_hi"];
+    [ud setInteger:gThDeep forKey:@"fz_th_deep"];
+    [ud setFloat:gThAlpha forKey:@"fz_th_alpha"];
+    [ud setBool:gThBlur forKey:@"fz_th_blur"];
+}
+
+- (void)setThemeAcc:(int)acc hi:(int)hi deep:(int)deep {
+    gThAcc = acc; gThHi = hi; gThDeep = deep;
+    _fields[@"th_acc"].text = [NSString stringWithFormat:@"%06X", acc];
+    _fields[@"th_hi"].text = [NSString stringWithFormat:@"%06X", hi];
+    _fields[@"th_deep"].text = [NSString stringWithFormat:@"%06X", deep];
+    [self saveTheme];
+    [self applyTheme];
+}
+
+- (void)buildSettings {
+    [self beginPage];
+    static const struct { const char *n; int acc, hi, deep; } P[6] = {
+        { "Purple", 0x7C4DDB, 0xB79CFF, 0x0B0714 }, { "Blue",   0x2F7BE0, 0x8FBFFF, 0x070B14 },
+        { "Green",  0x1FA971, 0x7EE2B8, 0x06110C }, { "Red",    0xD8404F, 0xFF9AA3, 0x140709 },
+        { "Pink",   0xD6409F, 0xFFA0DD, 0x14070F }, { "Orange", 0xE8832A, 0xFFC48A, 0x140C06 },
+    };
+    [self section:@"COLOR PRESETS"];
+    for (int row = 0; row < 2; row++) {
+        for (int j = 0; j < 3; j++) {
+            int k = row * 3 + j;
+            NSString *name = [NSString stringWithUTF8String:P[k].n];
+            [self btn:name color:P[k].acc slot:j of:3 block:^{
+                [self setThemeAcc:P[k].acc hi:P[k].hi deep:P[k].deep];
+                [self st:@"theme" set:[@"Theme: " stringByAppendingString:name]];
+            }];
+        }
+        [self endRow];
+    }
+    [self note:@"Theme: saved colors" key:@"theme"];
+
+    [self section:@"CUSTOM COLORS (hex, like 7C4DDB)"];
+    [self fld:@"Accent: switches, buttons, selection" key:@"th_acc" text:[NSString stringWithFormat:@"%06X", gThAcc] kb:KBT];
+    [self fld:@"Highlight: borders, bars, lit rows" key:@"th_hi" text:[NSString stringWithFormat:@"%06X", gThHi] kb:KBT];
+    [self fld:@"Menu color: window background" key:@"th_deep" text:[NSString stringWithFormat:@"%06X", gThDeep] kb:KBT];
+    [self fld:@"Menu opacity (0.4 to 1)" key:@"th_alpha" text:[NSString stringWithFormat:@"%.2f", gThAlpha] kb:KBN];
+    [self btn:@"Apply colors" color:0x3B7DDD slot:0 of:1 block:^{
+        int a, h, d;
+        if (!parseHex([self fv:@"th_acc"], &a)) { [self st:@"theme" set:@"Accent must be 6 hex digits, like 7C4DDB"]; return; }
+        if (!parseHex([self fv:@"th_hi"], &h)) { [self st:@"theme" set:@"Highlight must be 6 hex digits, like B79CFF"]; return; }
+        if (!parseHex([self fv:@"th_deep"], &d)) { [self st:@"theme" set:@"Menu color must be 6 hex digits, like 0B0714"]; return; }
+        gThAlpha = clampf([self ff:@"th_alpha" def:0.8f], 0.4f, 1.f);
+        [self setThemeAcc:a hi:h deep:d];
+        [self st:@"theme" set:@"Custom colors applied"];
+    }];
+    [self endRow];
+
+    [self section:@"WINDOW"];
+    UISwitch *bs = [self sw:@"Glass blur" block:^(BOOL on) {
+        gThBlur = on;
+        [self saveTheme];
+        [self applyTheme];
+    }];
+    bs.on = gThBlur;
+    [self btn:@"Reset to default purple" color:0x3B7DDD slot:0 of:1 block:^{
+        gThAlpha = 0.80f;
+        gThBlur = YES;
+        self->_fields[@"th_alpha"].text = @"0.80";
+        self->_switches[@"Glass blur"].on = YES;
+        [self setThemeAcc:0x7C4DDB hi:0xB79CFF deep:0x0B0714];
+        [self st:@"theme" set:@"Theme reset to default purple"];
+    }];
+    [self endRow];
     [self endPage];
 }
 
@@ -1717,6 +1866,11 @@ static UIView *marqueeView(CGRect f) {
     _switches = [NSMutableDictionary new];
     _rowBg = [NSMutableDictionary new];
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    if ([ud objectForKey:@"fz_th_acc"]) gThAcc = (int)[ud integerForKey:@"fz_th_acc"] & 0xFFFFFF;
+    if ([ud objectForKey:@"fz_th_hi"]) gThHi = (int)[ud integerForKey:@"fz_th_hi"] & 0xFFFFFF;
+    if ([ud objectForKey:@"fz_th_deep"]) gThDeep = (int)[ud integerForKey:@"fz_th_deep"] & 0xFFFFFF;
+    if ([ud objectForKey:@"fz_th_alpha"]) gThAlpha = clampf([ud floatForKey:@"fz_th_alpha"], 0.4f, 1.f);
+    if ([ud objectForKey:@"fz_th_blur"]) gThBlur = [ud boolForKey:@"fz_th_blur"];
     if ([ud objectForKey:@"fz_seed"]) gSeed = (int)[ud integerForKey:@"fz_seed"];
     if ([ud objectForKey:@"fz_tapact"]) gTapAction = (int)[ud integerForKey:@"fz_tapact"];
     if ([ud objectForKey:@"fz_taps"]) gHbTaps = (int)clampf((float)[ud integerForKey:@"fz_taps"], 2, 20);
@@ -1775,8 +1929,11 @@ static UIView *marqueeView(CGRect f) {
     blur.clipsToBounds = YES;
     blur.userInteractionEnabled = NO;
     [_panel addSubview:blur];
+    _blurView = blur;
     UIView *tint = [[UIView alloc] initWithFrame:_panel.bounds];
-    tint.backgroundColor = UC(PUR_DEEP, 0.80);
+    tint.backgroundColor = UC(PUR_DEEP, gThAlpha);
+    _tintView = tint;
+    blur.hidden = !gThBlur;
     tint.layer.cornerRadius = 28;
     tint.userInteractionEnabled = NO;
     [_panel addSubview:tint];
@@ -1787,12 +1944,14 @@ static UIView *marqueeView(CGRect f) {
     side.layer.cornerRadius = 22;
     side.layer.borderWidth = 1;
     side.layer.borderColor = UC(PUR_HI, 0.16).CGColor;
+    themed(side, @"th.side");
     [_panel addSubview:side];
 
     UIImageView *logo = [[UIImageView alloc] initWithFrame:CGRectMake(wide ? 14 : (sbW - 40) / 2, 14, 40, 40)];
     logo.backgroundColor = UC(0x2A2338, 1);
     logo.layer.borderWidth = 1.5;
     logo.layer.borderColor = UC(PUR_HI, 0.6).CGColor;
+    themed(logo, @"th.logo");
     logo.layer.cornerRadius = 20;
     logo.clipsToBounds = YES;
     logo.contentMode = UIViewContentModeScaleAspectFill;
@@ -1807,14 +1966,14 @@ static UIView *marqueeView(CGRect f) {
         UILabel *nm = label(@"Tutel's iOS Menu", CGRectMake(62, 12, sbW - 70, 38), 15, UIFontWeightBold, UIColor.whiteColor);
         nm.numberOfLines = 2;
         [side addSubview:nm];
-        [side addSubview:label(@"by Tutel", CGRectMake(62, 50, sbW - 70, 14), 11, UIFontWeightMedium, UC(PUR_HI, 1))];
+        [side addSubview:themed(label(@"by Tutel", CGRectMake(62, 50, sbW - 70, 14), 11, UIFontWeightMedium, UC(PUR_HI, 1)), @"th.hi")];
     }
 
-    NSArray *navNames = @[@"Run", @"Player", @"World", @"Visual", @"Mods"];
-    NSArray *navIcons = @[@"play.fill", @"person.fill", @"globe", @"eye.fill", @"slider.horizontal.3"];
+    NSArray *navNames = @[@"Run", @"Player", @"World", @"Visual", @"Mods", @"Settings"];
+    NSArray *navIcons = @[@"play.fill", @"person.fill", @"globe", @"eye.fill", @"slider.horizontal.3", @"gearshape.fill"];
     _nav = [NSMutableArray new];
     CGFloat ny = wide ? 78 : 66, nh = wide ? 44 : 54, nbw = sbW - (wide ? 16 : 8);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         UIButton *nb = [UIButton buttonWithType:UIButtonTypeCustom];
         nb.frame = CGRectMake(wide ? 8 : 4, ny + i * (nh + 6), nbw, nh);
         nb.layer.cornerRadius = 14;
@@ -1846,12 +2005,13 @@ static UIView *marqueeView(CGRect f) {
         [_panel addSubview:marqueeView(CGRectMake(tx, 20, tw, 16))];
     } else {
         [_panel addSubview:label(@"Tutel's iOS Menu", CGRectMake(tx, 9, tw, 22), 17, UIFontWeightBold, UIColor.whiteColor)];
-        [_panel addSubview:label(@"by Tutel", CGRectMake(tx, 33, 46, 14), 11, UIFontWeightMedium, UC(PUR_HI, 1))];
+        [_panel addSubview:themed(label(@"by Tutel", CGRectMake(tx, 33, 46, 14), 11, UIFontWeightMedium, UC(PUR_HI, 1)), @"th.hi")];
         [_panel addSubview:marqueeView(CGRectMake(tx + 46, 32, tw - 46, 16))];
     }
     UIButton *x = [UIButton buttonWithType:UIButtonTypeCustom];
     x.frame = CGRectMake(pw - 46, 12, 32, 32);
     x.backgroundColor = UC(PUR_HI, 0.16);
+    themed(x, @"th.close");
     x.layer.cornerRadius = 16;
     UIImage *xi = [[UIImage systemImageNamed:@"xmark"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     if (xi) { [x setImage:xi forState:UIControlStateNormal]; x.tintColor = UIColor.whiteColor; }
@@ -1864,6 +2024,7 @@ static UIView *marqueeView(CGRect f) {
     [self buildWorld];
     [self buildVisual];
     [self buildMods];
+    [self buildSettings];
     [self selectTab:0];
     CGFloat WW = w.bounds.size.width, HH = w.bounds.size.height;
     _joy = [[FZJoystick alloc] initWithFrame:CGRectMake(20, HH - 190, 130, 130)];
