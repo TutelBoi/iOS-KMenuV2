@@ -743,6 +743,21 @@ static UIView *marqueeView(CGRect f) {
     [self beginPage];
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
     [self section:@"SEED"];
+    [self rowBg:40];
+    [_cur addSubview:label(@"Current seed", CGRectMake(22, _y + 4.5, 120, 31), 14, UIFontWeightMedium, UIColor.whiteColor)];
+    UILabel *curSeed = label(@"-", CGRectMake(_pw - 12 - 10 - 118, _y + 7, 118, 26), 15, UIFontWeightBold, UIColor.whiteColor);
+    curSeed.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightBold];
+    curSeed.textAlignment = NSTextAlignmentCenter;
+    curSeed.backgroundColor = UC(0x07040D, 0.9);
+    curSeed.layer.cornerRadius = 10;
+    curSeed.layer.borderWidth = 1;
+    curSeed.layer.borderColor = UC(PUR_HI, 0.25).CGColor;
+    curSeed.clipsToBounds = YES;
+    curSeed.adjustsFontSizeToFitWidth = YES;
+    curSeed.minimumScaleFactor = 0.6;
+    [_cur addSubview:curSeed];
+    _status[@"curseed"] = curSeed;
+    _y += 46;
     [self fld:@"Seed" key:@"seed" text:[NSString stringWithFormat:@"%d", gSeed] kb:KBN];
     [self sw:@"Lock seed" block:^(BOOL on) {
         if (!on) {
@@ -1508,6 +1523,17 @@ static UIView *marqueeView(CGRect f) {
     if (gRailBounceRun) [self bounceStatus];
     [self tintRows];
     if (fl[F_NOPULL2]) setBoundaryLane(YES);
+    // keep the seed the game is actually using up to date (needs the get_Seed hook)
+    static BOOL seedHooked = NO;
+    static int seedTries = 0;
+    if (!seedHooked && seedTries < 120 && il2cppReady()) {
+        seedTries++;
+        int hr = hooksEnsure(F_SEED);
+        if (hr > 0) seedHooked = YES;
+        else if (hr < 0) seedTries = 999;                  // no hook engine on this device
+    }
+    if (gLastSeed) seedHooked = YES;
+    [self st:@"curseed" set:gLastSeed ? [NSString stringWithFormat:@"%d", gLastSeed] : @"-"];
     if (gMacRec || gMacPlay) [self st:@"mac" set:gMacPlay ? [NSString stringWithFormat:@"Playing %d / %d", gMacIdx, gMacN] : [NSString stringWithFormat:@"Recording: %d events", gMacN]];
     if (gCamRot || gCamPosOn || gFirstPerson || gFreecam || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2])
         [self st:@"cam" set:[NSString stringWithFormat:@"Camera hook: %s | calls %d", hookInstalled(F_CAM) ? "installed" : "NOT installed", gCamHookCalls]];
