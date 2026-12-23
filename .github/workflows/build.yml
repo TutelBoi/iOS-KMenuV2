@@ -1,0 +1,43 @@
+
+name: Build SeedLock
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate icon header
+        run: |
+          if [ -f Resources/Icon.png ]; then
+            xxd -i Resources/Icon.png \
+              | sed -e 's/Resources_Icon_png_len/icon_png_len/' -e 's/Resources_Icon_png/icon_png/' \
+              > icon_data.h
+          else
+            echo "No Resources/Icon.png found, building without icon"
+          fi
+
+      - name: Build dylib
+        run: |
+          mkdir -p build
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -isysroot "$SDK" \
+            -miphoneos-version-min=13.0 \
+            -dynamiclib \
+            -fobjc-arc \
+            -I. \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics \
+            -o build/SeedLock.dylib SeedLock.m
+          codesign -f -s - build/SeedLock.dylib
+          file build/SeedLock.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SeedLock-dylib
+          path: build/SeedLock.dylib
