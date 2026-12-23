@@ -388,6 +388,13 @@ static UIView *marqueeView(CGRect f) {
 }
 @end
 
+// ---- Dark purple palette ----
+#define PUR_ACC  0x7C4DDB    // switches, selection, buttons
+#define PUR_MID  0x5B2FB0    // lit rows
+#define PUR_HI   0xB79CFF    // light purple for borders and accents
+#define PUR_DEEP 0x0B0714    // window tint
+#define PUR_TXT  0xA99BD0    // secondary text
+
 @interface FZTrainingMenu : NSObject <UITextFieldDelegate, UIGestureRecognizerDelegate>
 + (instancetype)shared;
 - (void)install;
@@ -453,6 +460,10 @@ static UIView *marqueeView(CGRect f) {
 }
 
 - (void)beginPage {
+    NSArray *titles = @[@"Run", @"Player", @"World", @"Visual", @"Mods"];
+    NSArray *subs = @[@"Seed, teleport, timing and macros", @"Physics, movement and rail snap",
+                      @"Maps, trains, pickups and camera", @"ESP, chams and HUD", @"God mode, challenges and audio"];
+    NSUInteger idx = MIN(_pages.count, (NSUInteger)4);
     UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(_pageX, _pageY, _pw, _panel.bounds.size.height - _pageY - 10)];
     s.alwaysBounceVertical = YES;
     s.showsVerticalScrollIndicator = NO;
@@ -461,7 +472,9 @@ static UIView *marqueeView(CGRect f) {
     [_panel addSubview:s];
     [_pages addObject:s];
     _cur = s;
-    _y = 2;
+    [s addSubview:label(titles[idx], CGRectMake(16, 0, _pw - 32, 28), 24, UIFontWeightBold, UIColor.whiteColor)];
+    [s addSubview:label(subs[idx], CGRectMake(16, 28, _pw - 32, 16), 12, UIFontWeightMedium, UC(PUR_TXT, 1))];
+    _y = 56;
     _card = nil;
 }
 
@@ -479,29 +492,45 @@ static UIView *marqueeView(CGRect f) {
 
 - (void)section:(NSString *)t {
     [self closeCard];
-    if (_y > 4) _y += 8;
+    if (_y > 60) _y += 10;
+    // "TITLE (details)" becomes a heading with a small caption under it
+    NSString *head = t, *cap = nil;
+    NSRange r = [t rangeOfString:@" ("];
+    if (r.location != NSNotFound && [t hasSuffix:@")"]) {
+        head = [t substringToIndex:r.location];
+        cap = [t substringWithRange:NSMakeRange(r.location + 2, t.length - r.location - 3)];
+    }
     _cardTop = _y;
     _card = [[UIView alloc] initWithFrame:CGRectMake(4, _y, _pw - 8, 40)];
-    _card.backgroundColor = UC(0xFFFFFF, 0.045);
+    _card.backgroundColor = UC(PUR_HI, 0.05);
     _card.layer.cornerRadius = 20;
     _card.layer.borderWidth = 1;
-    _card.layer.borderColor = UC(0xFFFFFF, 0.07).CGColor;
+    _card.layer.borderColor = UC(PUR_HI, 0.14).CGColor;
     [_cur addSubview:_card];
-    [_cur addSubview:label(t.capitalizedString, CGRectMake(20, _y + 12, _pw - 40, 22), 16, UIFontWeightSemibold, UIColor.whiteColor)];
+    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(18, _y + 16, 4, 16)];
+    bar.backgroundColor = UC(PUR_HI, 1);
+    bar.layer.cornerRadius = 2;
+    [_cur addSubview:bar];
+    [_cur addSubview:label(head.capitalizedString, CGRectMake(30, _y + 12, _pw - 52, 24), 16, UIFontWeightSemibold, UIColor.whiteColor)];
     _y += 44;
+    if (cap.length) {
+        UILabel *c = label(cap, CGRectMake(30, _y - 8, _pw - 52, 14), 11, UIFontWeightMedium, UC(PUR_TXT, 1));
+        [_cur addSubview:c];
+        _y += 10;
+    }
 }
 
 - (UIView *)rowBg:(CGFloat)h {
     UIView *r = [[UIView alloc] initWithFrame:CGRectMake(12, _y, _pw - 24, h)];
-    r.backgroundColor = UC(0xFFFFFF, 0.05);
+    r.backgroundColor = UC(PUR_HI, 0.06);
     r.layer.cornerRadius = 14;
     r.layer.borderWidth = 1;
-    r.layer.borderColor = UC(0xFFFFFF, 0.04).CGColor;
+    r.layer.borderColor = UC(PUR_HI, 0.10).CGColor;
     [_cur addSubview:r];
     return r;
 }
 
-// Switch rows light up blue while their switch is on.
+// Switch rows light up purple while their switch is on.
 - (void)tintRows {
     for (NSString *k in _switches) {
         UIView *r = _rowBg[k];
@@ -510,13 +539,13 @@ static UIView *marqueeView(CGRect f) {
         NSInteger want = sw.isOn ? 1 : 2;
         if (r.tag == want) continue;
         r.tag = want;
-        r.backgroundColor = sw.isOn ? UC(0x2B63AE, 0.55) : UC(0xFFFFFF, 0.05);
-        r.layer.borderColor = (sw.isOn ? UC(0x5DA0F0, 0.45) : UC(0xFFFFFF, 0.04)).CGColor;
+        r.backgroundColor = sw.isOn ? UC(PUR_MID, 0.6) : UC(PUR_HI, 0.06);
+        r.layer.borderColor = (sw.isOn ? UC(PUR_HI, 0.5) : UC(PUR_HI, 0.10)).CGColor;
     }
 }
 
 - (UILabel *)note:(NSString *)t key:(NSString *)key {
-    UILabel *l = label(t, CGRectMake(22, _y, _pw - 44, 18), 12, UIFontWeightMedium, UC(0x8D93A3, 1));
+    UILabel *l = label(t, CGRectMake(22, _y, _pw - 44, 18), 12, UIFontWeightMedium, UC(PUR_TXT, 1));
     [_cur addSubview:l];
     if (key) _status[key] = l;
     _y += 24;
@@ -525,12 +554,12 @@ static UIView *marqueeView(CGRect f) {
 
 - (UITextField *)makeField:(CGRect)f key:(NSString *)key text:(NSString *)text kb:(UIKeyboardType)kb {
     UITextField *t = [[UITextField alloc] initWithFrame:f];
-    t.backgroundColor = UC(0x0B0C10, 0.85);
+    t.backgroundColor = UC(0x07040D, 0.9);
     t.textColor = UIColor.whiteColor;
     t.font = [UIFont systemFontOfSize:14];
     t.layer.cornerRadius = 10;
     t.layer.borderWidth = 1;
-    t.layer.borderColor = UC(0xFFFFFF, 0.12).CGColor;
+    t.layer.borderColor = UC(PUR_HI, 0.25).CGColor;
     t.delegate = self;
     t.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
     t.leftViewMode = UITextFieldViewModeAlways;
@@ -559,9 +588,10 @@ static UIView *marqueeView(CGRect f) {
 }
 
 - (UIButton *)btn:(NSString *)t color:(int)hex slot:(int)i of:(int)n block:(void (^)(void))blk {
-    CGFloat fw = _pw - 40, gap = 8, w = (fw - gap * (n - 1)) / n;
+    if (hex == 0x3B7DDD) hex = 0x6D3FD1;                 // default blue buttons become purple
+    CGFloat fw = _pw - 24, gap = 8, w = (fw - gap * (n - 1)) / n;
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-    b.frame = CGRectMake(20 + i * (w + gap), _y, w, 38);
+    b.frame = CGRectMake(12 + i * (w + gap), _y, w, 38);
     b.backgroundColor = UC(hex, 1);
     b.layer.cornerRadius = 12;
     b.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
@@ -586,9 +616,9 @@ static UIView *marqueeView(CGRect f) {
     [_cur addSubview:l];
     UISwitch *s = [[UISwitch alloc] initWithFrame:CGRectMake(_pw - 73, _y + 4.5, 51, 31)];
     _switches[title] = s;
-    s.onTintColor = UC(0x2F7BE0, 1);
-    s.thumbTintColor = UC(0xD9DCE3, 1);
-    s.backgroundColor = UC(0x2A2C35, 1);
+    s.onTintColor = UC(PUR_ACC, 1);
+    s.thumbTintColor = UC(0xE6E0F5, 1);
+    s.backgroundColor = UC(0x2A2338, 1);
     s.layer.cornerRadius = 15.5;
     [_cur addSubview:s];
     [self bind:s event:UIControlEventValueChanged block:^(id x) {
@@ -604,11 +634,11 @@ static UIView *marqueeView(CGRect f) {
 
 - (UISegmentedControl *)seg:(NSArray *)items block:(void (^)(int))blk {
     UISegmentedControl *c = [[UISegmentedControl alloc] initWithItems:items];
-    c.frame = CGRectMake(20, _y, _pw - 40, 34);
+    c.frame = CGRectMake(12, _y, _pw - 24, 34);
     c.selectedSegmentIndex = 0;
-    c.backgroundColor = UC(0x0B0C10, 0.85);
-    c.selectedSegmentTintColor = UC(0x2F7BE0, 1);
-    [c setTitleTextAttributes:@{ NSForegroundColorAttributeName: UC(0xB5BAC8, 1) } forState:UIControlStateNormal];
+    c.backgroundColor = UC(0x07040D, 0.9);
+    c.selectedSegmentTintColor = UC(PUR_ACC, 1);
+    [c setTitleTextAttributes:@{ NSForegroundColorAttributeName: UC(0xB9AEDB, 1) } forState:UIControlStateNormal];
     [c setTitleTextAttributes:@{ NSForegroundColorAttributeName: UIColor.whiteColor } forState:UIControlStateSelected];
     [_cur addSubview:c];
     [self bind:c event:UIControlEventValueChanged block:^(id x) {
@@ -624,8 +654,10 @@ static UIView *marqueeView(CGRect f) {
     for (NSUInteger k = 0; k < _pages.count; k++) _pages[k].hidden = (k != (NSUInteger)i);
     for (UIButton *b in _nav) {
         BOOL on = b.tag == i;
-        UIColor *c = on ? UIColor.whiteColor : UC(0x7C8190, 1);
-        b.backgroundColor = on ? UC(0xFFFFFF, 0.10) : UIColor.clearColor;
+        UIColor *c = on ? UIColor.whiteColor : UC(0x8E86A8, 1);
+        b.backgroundColor = on ? UC(PUR_ACC, 0.45) : UIColor.clearColor;
+        b.layer.borderWidth = on ? 1 : 0;
+        b.layer.borderColor = UC(PUR_HI, 0.4).CGColor;
         ((UIImageView *)[b viewWithTag:101]).tintColor = c;
         ((UILabel *)[b viewWithTag:102]).textColor = c;
     }
@@ -1038,10 +1070,10 @@ static UIView *marqueeView(CGRect f) {
     [self beginPage];
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
     [self section:@"MAP CHANGER"];
-    [self makeField:CGRectMake(20, _y, _pw - 40 - 74, 38) key:@"city" text:[ud stringForKey:@"fz_city"] ?: @"tokyo" kb:KBT];
+    [self makeField:CGRectMake(12, _y, _pw - 24 - 74, 38) key:@"city" text:[ud stringForKey:@"fz_city"] ?: @"tokyo" kb:KBT];
     UIButton *lb = [UIButton buttonWithType:UIButtonTypeCustom];
-    lb.frame = CGRectMake(_pw - 20 - 66, _y, 66, 38);
-    lb.backgroundColor = UC(0x4A4A5A, 1);
+    lb.frame = CGRectMake(_pw - 12 - 66, _y, 66, 38);
+    lb.backgroundColor = UC(0x3F2F6E, 1);
     lb.layer.cornerRadius = 12;
     lb.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     [lb setTitle:@"List" forState:UIControlStateNormal];
@@ -1673,9 +1705,9 @@ static UIView *marqueeView(CGRect f) {
     _icon.frame = CGRectMake(12, 120, S, S);
     _icon.layer.cornerRadius = S / 2;
     _icon.clipsToBounds = YES;
-    _icon.backgroundColor = UC(0x1B1B24, 0.9);
+    _icon.backgroundColor = UC(0x1A1030, 0.9);
     _icon.layer.borderWidth = 2;
-    _icon.layer.borderColor = UC(0xFFFFFF, 0.3).CGColor;
+    _icon.layer.borderColor = UC(PUR_HI, 0.65).CGColor;
 #ifdef FZ_HAS_ICON
     UIImage *img = [UIImage imageWithData:[NSData dataWithBytes:icon_png length:icon_png_len]];
     if (img) {
@@ -1704,10 +1736,10 @@ static UIView *marqueeView(CGRect f) {
     _panel.layer.cornerRadius = 28;
     _panel.hidden = YES;
     _panel.layer.borderWidth = 1;
-    _panel.layer.borderColor = UC(0xFFFFFF, 0.12).CGColor;
-    _panel.layer.shadowColor = UIColor.blackColor.CGColor;
-    _panel.layer.shadowOpacity = 0.55;
-    _panel.layer.shadowRadius = 18;
+    _panel.layer.borderColor = UC(PUR_HI, 0.32).CGColor;
+    _panel.layer.shadowColor = UC(PUR_ACC, 1).CGColor;
+    _panel.layer.shadowOpacity = 0.45;
+    _panel.layer.shadowRadius = 22;
     _panel.layer.shadowOffset = CGSizeMake(0, 6);
 
     // glass background
@@ -1718,21 +1750,23 @@ static UIView *marqueeView(CGRect f) {
     blur.userInteractionEnabled = NO;
     [_panel addSubview:blur];
     UIView *tint = [[UIView alloc] initWithFrame:_panel.bounds];
-    tint.backgroundColor = UC(0x07080B, 0.74);
+    tint.backgroundColor = UC(PUR_DEEP, 0.80);
     tint.layer.cornerRadius = 28;
     tint.userInteractionEnabled = NO;
     [_panel addSubview:tint];
 
     // sidebar: logo, name, navigation
     UIView *side = [[UIView alloc] initWithFrame:CGRectMake(8, 8, sbW, ph - 16)];
-    side.backgroundColor = UC(0xFFFFFF, 0.04);
+    side.backgroundColor = UC(PUR_HI, 0.06);
     side.layer.cornerRadius = 22;
     side.layer.borderWidth = 1;
-    side.layer.borderColor = UC(0xFFFFFF, 0.06).CGColor;
+    side.layer.borderColor = UC(PUR_HI, 0.16).CGColor;
     [_panel addSubview:side];
 
     UIImageView *logo = [[UIImageView alloc] initWithFrame:CGRectMake(wide ? 14 : (sbW - 40) / 2, 14, 40, 40)];
-    logo.backgroundColor = UC(0x2A2C35, 1);
+    logo.backgroundColor = UC(0x2A2338, 1);
+    logo.layer.borderWidth = 1.5;
+    logo.layer.borderColor = UC(PUR_HI, 0.6).CGColor;
     logo.layer.cornerRadius = 20;
     logo.clipsToBounds = YES;
     logo.contentMode = UIViewContentModeScaleAspectFill;
@@ -1747,7 +1781,7 @@ static UIView *marqueeView(CGRect f) {
         UILabel *nm = label(@"Tutel's iOS Menu", CGRectMake(62, 12, sbW - 70, 38), 15, UIFontWeightBold, UIColor.whiteColor);
         nm.numberOfLines = 2;
         [side addSubview:nm];
-        [side addSubview:label(@"by Tutel", CGRectMake(62, 50, sbW - 70, 14), 11, UIFontWeightMedium, UC(0x8D93A3, 1))];
+        [side addSubview:label(@"by Tutel", CGRectMake(62, 50, sbW - 70, 14), 11, UIFontWeightMedium, UC(PUR_HI, 1))];
     }
 
     NSArray *navNames = @[@"Run", @"Player", @"World", @"Visual", @"Mods"];
@@ -1766,7 +1800,7 @@ static UIView *marqueeView(CGRect f) {
         iv.tag = 101;
         [nb addSubview:iv];
         UILabel *tl = label(navNames[i], wide ? CGRectMake(44, 0, nbw - 48, nh) : CGRectMake(0, 31, nbw, 14),
-                            wide ? 14 : 10, UIFontWeightMedium, UC(0x7C8190, 1));
+                            wide ? 14 : 10, UIFontWeightMedium, UC(0x8E86A8, 1));
         tl.textAlignment = wide ? NSTextAlignmentLeft : NSTextAlignmentCenter;
         tl.adjustsFontSizeToFitWidth = YES;
         tl.minimumScaleFactor = 0.8;
@@ -1786,12 +1820,12 @@ static UIView *marqueeView(CGRect f) {
         [_panel addSubview:marqueeView(CGRectMake(tx, 20, tw, 16))];
     } else {
         [_panel addSubview:label(@"Tutel's iOS Menu", CGRectMake(tx, 9, tw, 22), 17, UIFontWeightBold, UIColor.whiteColor)];
-        [_panel addSubview:label(@"by Tutel", CGRectMake(tx, 33, 46, 14), 11, UIFontWeightMedium, UC(0x8D93A3, 1))];
+        [_panel addSubview:label(@"by Tutel", CGRectMake(tx, 33, 46, 14), 11, UIFontWeightMedium, UC(PUR_HI, 1))];
         [_panel addSubview:marqueeView(CGRectMake(tx + 46, 32, tw - 46, 16))];
     }
     UIButton *x = [UIButton buttonWithType:UIButtonTypeCustom];
     x.frame = CGRectMake(pw - 46, 12, 32, 32);
-    x.backgroundColor = UC(0xFFFFFF, 0.08);
+    x.backgroundColor = UC(PUR_HI, 0.16);
     x.layer.cornerRadius = 16;
     UIImage *xi = [[UIImage systemImageNamed:@"xmark"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     if (xi) { [x setImage:xi forState:UIControlStateNormal]; x.tintColor = UIColor.whiteColor; }
