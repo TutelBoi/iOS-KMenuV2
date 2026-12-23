@@ -412,8 +412,8 @@ static void curSeedPoll(void) {
 }
 
 // ---- Theme (changed from the Settings tab) ----
-static int gThAcc = 0x7C4DDB, gThHi = 0xB79CFF, gThDeep = 0x0B0714;
-static float gThAlpha = 0.80f;
+static int gThAcc = 0x7C4DDB, gThHi = 0xB79CFF, gThDeep = 0x201439;
+static float gThAlpha = 0.86f;
 static BOOL gThBlur = YES;
 
 static int mixHex(int a, int b, float t) {
@@ -435,6 +435,16 @@ static BOOL thParseHex(NSString *s, int *out) {
 }
 static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier = role; return v; }
 
+// surfaces are tinted with the accent so a theme change is easy to see
+#define TH_CARD_BG UC(PUR_ACC, 0.16)
+#define TH_CARD_BD UC(PUR_HI, 0.30)
+#define TH_ROW_BG  UC(PUR_ACC, 0.22)
+#define TH_ROW_BD  UC(PUR_HI, 0.24)
+#define TH_LIT_BG  UC(PUR_MID, 0.92)
+#define TH_LIT_BD  UC(PUR_HI, 0.75)
+#define TH_SIDE_BG UC(PUR_ACC, 0.18)
+#define TH_SIDE_BD UC(PUR_HI, 0.34)
+#define TH_OFF     UC(mixHex(gThAcc, 0x000000, 0.7f), 1)
 #define PUR_ACC  gThAcc                      // switches, selection, buttons
 #define PUR_MID  mixHex(gThAcc, 0x000000, 0.28f)   // lit rows
 #define PUR_HI   gThHi                       // borders and accents
@@ -552,10 +562,10 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     }
     _cardTop = _y;
     _card = [[UIView alloc] initWithFrame:CGRectMake(4, _y, _pw - 8, 40)];
-    _card.backgroundColor = UC(PUR_HI, 0.05);
+    _card.backgroundColor = TH_CARD_BG;
     _card.layer.cornerRadius = 20;
     _card.layer.borderWidth = 1;
-    _card.layer.borderColor = UC(PUR_HI, 0.14).CGColor;
+    _card.layer.borderColor = TH_CARD_BD.CGColor;
     themed(_card, @"th.card");
     [_cur addSubview:_card];
     UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(18, _y + 16, 4, 16)];
@@ -574,10 +584,10 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
 
 - (UIView *)rowBg:(CGFloat)h {
     UIView *r = [[UIView alloc] initWithFrame:CGRectMake(12, _y, _pw - 24, h)];
-    r.backgroundColor = UC(PUR_HI, 0.06);
+    r.backgroundColor = TH_ROW_BG;
     r.layer.cornerRadius = 14;
     r.layer.borderWidth = 1;
-    r.layer.borderColor = UC(PUR_HI, 0.10).CGColor;
+    r.layer.borderColor = TH_ROW_BD.CGColor;
     themed(r, @"th.row");
     [_cur addSubview:r];
     return r;
@@ -592,8 +602,8 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         NSInteger want = sw.isOn ? 1 : 2;
         if (r.tag == want) continue;
         r.tag = want;
-        r.backgroundColor = sw.isOn ? UC(PUR_MID, 0.6) : UC(PUR_HI, 0.06);
-        r.layer.borderColor = (sw.isOn ? UC(PUR_HI, 0.5) : UC(PUR_HI, 0.10)).CGColor;
+        r.backgroundColor = sw.isOn ? TH_LIT_BG : TH_ROW_BG;
+        r.layer.borderColor = (sw.isOn ? TH_LIT_BD : TH_ROW_BD).CGColor;
     }
 }
 
@@ -612,7 +622,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     t.font = [UIFont systemFontOfSize:14];
     t.layer.cornerRadius = 10;
     t.layer.borderWidth = 1;
-    t.layer.borderColor = UC(PUR_HI, 0.25).CGColor;
+    t.layer.borderColor = UC(PUR_HI, 0.45).CGColor;
     t.delegate = self;
     t.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
     t.leftViewMode = UITextFieldViewModeAlways;
@@ -673,7 +683,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     _switches[title] = s;
     s.onTintColor = UC(PUR_ACC, 1);
     s.thumbTintColor = UC(0xE6E0F5, 1);
-    s.backgroundColor = UC(0x2A2338, 1);
+    s.backgroundColor = TH_OFF;
     s.layer.cornerRadius = 15.5;
     [_cur addSubview:s];
     [self bind:s event:UIControlEventValueChanged block:^(id x) {
@@ -1389,34 +1399,35 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     NSString *role = v.accessibilityIdentifier;
     if ([v isKindOfClass:UITextField.class]) {
         v.backgroundColor = UC(mixHex(gThDeep, 0x000000, 0.4f), 0.9);
-        v.layer.borderColor = UC(PUR_HI, 0.25).CGColor;
+        v.layer.borderColor = UC(PUR_HI, 0.45).CGColor;
     } else if ([v isKindOfClass:UISwitch.class]) {
         ((UISwitch *)v).onTintColor = UC(PUR_ACC, 1);
+        v.backgroundColor = TH_OFF;
     } else if ([v isKindOfClass:UISegmentedControl.class]) {
         ((UISegmentedControl *)v).selectedSegmentTintColor = UC(PUR_ACC, 1);
         v.backgroundColor = UC(mixHex(gThDeep, 0x000000, 0.4f), 0.9);
     } else if ([role hasPrefix:@"th."]) {
-        if ([role isEqualToString:@"th.card"]) { v.backgroundColor = UC(PUR_HI, 0.05); v.layer.borderColor = UC(PUR_HI, 0.14).CGColor; }
+        if ([role isEqualToString:@"th.card"]) { v.backgroundColor = TH_CARD_BG; v.layer.borderColor = TH_CARD_BD.CGColor; }
         else if ([role isEqualToString:@"th.bar"]) v.backgroundColor = UC(PUR_HI, 1);
-        else if ([role isEqualToString:@"th.row"]) { v.backgroundColor = UC(PUR_HI, 0.06); v.layer.borderColor = UC(PUR_HI, 0.10).CGColor; }
+        else if ([role isEqualToString:@"th.row"]) { v.backgroundColor = TH_ROW_BG; v.layer.borderColor = TH_ROW_BD.CGColor; }
         else if ([role isEqualToString:@"th.note"]) ((UILabel *)v).textColor = UC(PUR_TXT, 1);
         else if ([role isEqualToString:@"th.hi"]) ((UILabel *)v).textColor = UC(PUR_HI, 1);
         else if ([role isEqualToString:@"th.btn"]) v.backgroundColor = UC(PUR_ACC, 1);
         else if ([role isEqualToString:@"th.btn2"]) v.backgroundColor = UC(mixHex(gThAcc, 0x000000, 0.45f), 1);
-        else if ([role isEqualToString:@"th.side"]) { v.backgroundColor = UC(PUR_HI, 0.06); v.layer.borderColor = UC(PUR_HI, 0.16).CGColor; }
+        else if ([role isEqualToString:@"th.side"]) { v.backgroundColor = TH_SIDE_BG; v.layer.borderColor = TH_SIDE_BD.CGColor; }
         else if ([role isEqualToString:@"th.logo"]) v.layer.borderColor = UC(PUR_HI, 0.6).CGColor;
-        else if ([role isEqualToString:@"th.close"]) v.backgroundColor = UC(PUR_HI, 0.16);
+        else if ([role isEqualToString:@"th.close"]) v.backgroundColor = UC(PUR_ACC, 0.45);
         else if ([role isEqualToString:@"th.pill"]) { v.backgroundColor = UC(mixHex(gThDeep, 0x000000, 0.4f), 0.9); v.layer.borderColor = UC(PUR_HI, 0.25).CGColor; }
     }
     for (UIView *c in v.subviews) [self themeWalk:c];
 }
 
 - (void)applyTheme {
-    _panel.layer.borderColor = UC(PUR_HI, 0.32).CGColor;
+    _panel.layer.borderColor = UC(PUR_HI, 0.55).CGColor;
     _panel.layer.shadowColor = UC(PUR_ACC, 1).CGColor;
     _tintView.backgroundColor = UC(PUR_DEEP, gThAlpha);
     _blurView.hidden = !gThBlur;
-    _icon.backgroundColor = UC(mixHex(gThDeep, 0x2A1A50, 0.5f), 0.9);
+    _icon.backgroundColor = UC(mixHex(gThAcc, 0x000000, 0.6f), 0.95);
     _icon.layer.borderColor = UC(PUR_HI, 0.65).CGColor;
     [self themeWalk:_panel];
     for (UIView *r in _rowBg.allValues) r.tag = 0;     // let switch rows re-evaluate their lit colour
@@ -1426,11 +1437,11 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
 
 - (void)saveTheme {
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
-    [ud setInteger:gThAcc forKey:@"fz_th_acc"];
-    [ud setInteger:gThHi forKey:@"fz_th_hi"];
-    [ud setInteger:gThDeep forKey:@"fz_th_deep"];
-    [ud setFloat:gThAlpha forKey:@"fz_th_alpha"];
-    [ud setBool:gThBlur forKey:@"fz_th_blur"];
+    [ud setInteger:gThAcc forKey:@"fz_th2_acc"];
+    [ud setInteger:gThHi forKey:@"fz_th2_hi"];
+    [ud setInteger:gThDeep forKey:@"fz_th2_deep"];
+    [ud setFloat:gThAlpha forKey:@"fz_th2_alpha"];
+    [ud setBool:gThBlur forKey:@"fz_th2_blur"];
 }
 
 - (void)setThemeAcc:(int)acc hi:(int)hi deep:(int)deep {
@@ -1445,9 +1456,9 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
 - (void)buildSettings {
     [self beginPage];
     static const struct { const char *n; int acc, hi, deep; } P[6] = {
-        { "Purple", 0x7C4DDB, 0xB79CFF, 0x0B0714 }, { "Blue",   0x2F7BE0, 0x8FBFFF, 0x070B14 },
-        { "Green",  0x1FA971, 0x7EE2B8, 0x06110C }, { "Red",    0xD8404F, 0xFF9AA3, 0x140709 },
-        { "Pink",   0xD6409F, 0xFFA0DD, 0x14070F }, { "Orange", 0xE8832A, 0xFFC48A, 0x140C06 },
+        { "Purple", 0x7C4DDB, 0xB79CFF, 0x201439 }, { "Blue",   0x2F7BE0, 0x8FBFFF, 0x0C203A },
+        { "Green",  0x1FA971, 0x7EE2B8, 0x082C1D }, { "Red",    0xD8404F, 0xFF9AA3, 0x381115 },
+        { "Pink",   0xD6409F, 0xFFA0DD, 0x381129 }, { "Orange", 0xE8832A, 0xFFC48A, 0x3C220B },
     };
     [self section:@"COLOR PRESETS"];
     for (int row = 0; row < 2; row++) {
@@ -1487,11 +1498,11 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     }];
     bs.on = gThBlur;
     [self btn:@"Reset to default purple" color:0x3B7DDD slot:0 of:1 block:^{
-        gThAlpha = 0.80f;
+        gThAlpha = 0.86f;
         gThBlur = YES;
-        self->_fields[@"th_alpha"].text = @"0.80";
+        self->_fields[@"th_alpha"].text = @"0.86";
         ((UISwitch *)self->_switches[@"Glass blur"]).on = YES;
-        [self setThemeAcc:0x7C4DDB hi:0xB79CFF deep:0x0B0714];
+        [self setThemeAcc:0x7C4DDB hi:0xB79CFF deep:0x201439];
         [self st:@"theme" set:@"Theme reset to default purple"];
     }];
     [self endRow];
@@ -1903,11 +1914,11 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     _switches = [NSMutableDictionary new];
     _rowBg = [NSMutableDictionary new];
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
-    if ([ud objectForKey:@"fz_th_acc"]) gThAcc = (int)[ud integerForKey:@"fz_th_acc"] & 0xFFFFFF;
-    if ([ud objectForKey:@"fz_th_hi"]) gThHi = (int)[ud integerForKey:@"fz_th_hi"] & 0xFFFFFF;
-    if ([ud objectForKey:@"fz_th_deep"]) gThDeep = (int)[ud integerForKey:@"fz_th_deep"] & 0xFFFFFF;
-    if ([ud objectForKey:@"fz_th_alpha"]) gThAlpha = clampf([ud floatForKey:@"fz_th_alpha"], 0.4f, 1.f);
-    if ([ud objectForKey:@"fz_th_blur"]) gThBlur = [ud boolForKey:@"fz_th_blur"];
+    if ([ud objectForKey:@"fz_th2_acc"]) gThAcc = (int)[ud integerForKey:@"fz_th2_acc"] & 0xFFFFFF;
+    if ([ud objectForKey:@"fz_th2_hi"]) gThHi = (int)[ud integerForKey:@"fz_th2_hi"] & 0xFFFFFF;
+    if ([ud objectForKey:@"fz_th2_deep"]) gThDeep = (int)[ud integerForKey:@"fz_th2_deep"] & 0xFFFFFF;
+    if ([ud objectForKey:@"fz_th2_alpha"]) gThAlpha = clampf([ud floatForKey:@"fz_th2_alpha"], 0.4f, 1.f);
+    if ([ud objectForKey:@"fz_th2_blur"]) gThBlur = [ud boolForKey:@"fz_th2_blur"];
     if ([ud objectForKey:@"fz_seed"]) gSeed = (int)[ud integerForKey:@"fz_seed"];
     if ([ud objectForKey:@"fz_tapact"]) gTapAction = (int)[ud integerForKey:@"fz_tapact"];
     if ([ud objectForKey:@"fz_taps"]) gHbTaps = (int)clampf((float)[ud integerForKey:@"fz_taps"], 2, 20);
@@ -1953,9 +1964,9 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     _panel.layer.cornerRadius = 28;
     _panel.hidden = YES;
     _panel.layer.borderWidth = 1;
-    _panel.layer.borderColor = UC(PUR_HI, 0.32).CGColor;
+    _panel.layer.borderColor = UC(PUR_HI, 0.55).CGColor;
     _panel.layer.shadowColor = UC(PUR_ACC, 1).CGColor;
-    _panel.layer.shadowOpacity = 0.45;
+    _panel.layer.shadowOpacity = 0.6;
     _panel.layer.shadowRadius = 22;
     _panel.layer.shadowOffset = CGSizeMake(0, 6);
 
@@ -1977,15 +1988,15 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
 
     // sidebar: logo, name, navigation
     UIView *side = [[UIView alloc] initWithFrame:CGRectMake(8, 8, sbW, ph - 16)];
-    side.backgroundColor = UC(PUR_HI, 0.06);
+    side.backgroundColor = TH_SIDE_BG;
     side.layer.cornerRadius = 22;
     side.layer.borderWidth = 1;
-    side.layer.borderColor = UC(PUR_HI, 0.16).CGColor;
+    side.layer.borderColor = TH_SIDE_BD.CGColor;
     themed(side, @"th.side");
     [_panel addSubview:side];
 
     UIImageView *logo = [[UIImageView alloc] initWithFrame:CGRectMake(wide ? 14 : (sbW - 40) / 2, 14, 40, 40)];
-    logo.backgroundColor = UC(0x2A2338, 1);
+    logo.backgroundColor = TH_OFF;
     logo.layer.borderWidth = 1.5;
     logo.layer.borderColor = UC(PUR_HI, 0.6).CGColor;
     themed(logo, @"th.logo");
@@ -2047,7 +2058,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     }
     UIButton *x = [UIButton buttonWithType:UIButtonTypeCustom];
     x.frame = CGRectMake(pw - 46, 12, 32, 32);
-    x.backgroundColor = UC(PUR_HI, 0.16);
+    x.backgroundColor = UC(PUR_ACC, 0.45);
     themed(x, @"th.close");
     x.layer.cornerRadius = 16;
     UIImage *xi = [[UIImage systemImageNamed:@"xmark"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
