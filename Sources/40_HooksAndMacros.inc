@@ -256,6 +256,39 @@ static int hooksDone(void) {
     return n;
 }
 
+/* Does any currently-enabled feature still wait for a hook? */
+static BOOL hookWanted(int f, BOOL camOn) { return fl[f] || (f == F_CAM && camOn); }
+
+/* Every ~second: retry hooks that are enabled but not installed yet (e.g. JIT turned on later). */
+static void hooksRetry(BOOL camOn) {
+    static int skip = 0;
+    if ((skip++ % 30) != 0) return;
+    for (int f = 0; f < F_COUNT; f++) {
+        if (!hookWanted(f, camOn)) continue;
+        for (size_t i = 0; i < sizeof(gHK) / sizeof(gHK[0]); i++)
+            if ((gHK[i].mask & B(f)) && !gHK[i].done) { hooksEnsure(f); break; }
+    }
+}
+
+/* nil when no enabled feature needs hooks */
+static NSString *hookReport(BOOL camOn) {
+    int need = 0, ok = 0;
+    NSMutableString *wait = [NSMutableString string];
+    for (size_t i = 0; i < sizeof(gHK) / sizeof(gHK[0]); i++) {
+        BOOL wanted = NO;
+        for (int f = 0; f < F_COUNT; f++) if ((gHK[i].mask & B(f)) && hookWanted(f, camOn)) { wanted = YES; break; }
+        if (!wanted) continue;
+        need++;
+        if (gHK[i].done) ok++;
+        else if (wait.length < 90) [wait appendFormat:@"%s%s", wait.length ? ", " : "", gHK[i].m];
+    }
+    if (!need) return nil;
+    if (ok == need) return [NSString stringWithFormat:@"%s: all %d hooks active", engineName(), ok];
+    if (gEngineKind == 0 && !hookEngine()) return @"Waiting for a hook engine: enable JIT (it retries on its own)";
+    return [NSString stringWithFormat:@"%s: %d/%d hooks active. Waiting: %@%s%@", engineName(), ok, need, wait,
+            gJitErr[0] ? " | " : "", gJitErr[0] ? [NSString stringWithUTF8String:gJitErr] : @""];
+}
+
 #define TL_MAX 96
 typedef struct { uint32_t h[TL_MAX]; int n; } TL;
 static TL gTrains, gPicks;

@@ -1728,7 +1728,16 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         [self st:@"curseednote" set:note];
     }
     if (gMacRec || gMacPlay) [self st:@"mac" set:gMacPlay ? [NSString stringWithFormat:@"Playing %d / %d", gMacIdx, gMacN] : [NSString stringWithFormat:@"Recording: %d events", gMacN]];
-    if (gCamRot || gCamPosOn || gFirstPerson || gFreecam || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2])
+    BOOL camOn = gCamRot || gCamPosOn || gFirstPerson || gFreecam || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2]
+        || gCamBendOn || gCamAutoBend || gCamOrtho || gCamAspectOn || gCamDeferred || gCamShakeOn || gEspOn;
+    hooksRetry(camOn);
+    {
+        static NSString *lastHookMsg;
+        NSString *hr = hookReport(camOn);
+        if (hr && ![hr isEqualToString:lastHookMsg]) { [self st:@"mods" set:hr]; [self st:@"cam" set:hr]; }
+        lastHookMsg = hr;
+    }
+    if (camOn)
         [self st:@"cam" set:[NSString stringWithFormat:@"Camera hook: %s | calls %d", hookInstalled(F_CAM) ? "installed" : "NOT installed", gCamHookCalls]];
     if (gEspOn) {
         espRefresh();
