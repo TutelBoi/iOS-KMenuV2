@@ -1739,7 +1739,12 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     {
         static NSString *lastHookMsg;
         NSString *hr = hookReport(camOn);
-        if (hr && ![hr isEqualToString:lastHookMsg]) { [self st:@"mods" set:hr]; [self st:@"cam" set:hr]; }
+        if (hr && ![hr isEqualToString:lastHookMsg]) {
+            const char *cp = crumbPrev();
+            NSString *full = (cp && cp[0]) ? [hr stringByAppendingFormat:@"\nLast run stopped at: %s", cp] : hr;
+            [self st:@"mods" set:full];
+            [self st:@"cam" set:full];
+        }
         lastHookMsg = hr;
     }
     if (camOn)
