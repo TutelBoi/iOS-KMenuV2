@@ -1101,11 +1101,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
                                 : @"Up/down off"];
     }];
     [self fld:@"Up/down pace (seconds per cycle)" key:@"railpace" text:@"0.17" kb:KBN];
-    [self fld:@"Hop height (0 = auto)" key:@"railhop" text:@"0" kb:KBN];
-    [self sw:@"Hop by moving position (off = game jump + dive)" block:^(BOOL on) { gRailHopMode = on; }].on = YES;
-    [self fld:@"Lane width (0 = auto)" key:@"railw" text:@"0" kb:KBN];
     [self fld:@"Custom X position (empty = auto)" key:@"railx" text:@"" kb:KBN];
-    [self fld:@"Nudge left (% of a lane)" key:@"railn" text:@"4" kb:KBN];
     [self fld:@"Face right (degrees)" key:@"railyaw" text:@"25" kb:KBN];
     [self note:@"Rail snap: off" key:@"rail"];
 
