@@ -244,6 +244,7 @@ static int hooksEnsure(int flag) {
         void *fn = mi ? *(void **)mi : NULL;
         if (!fn) continue;
         gMSHook(fn, h->repl, h->orig);
+        if (!*h->orig && gEngineKind == 1 && jitAvailable()) jitHook(fn, h->repl, h->orig);
         if (*h->orig) { h->done = YES; ok++; }
     }
     return ok;

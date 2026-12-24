@@ -352,6 +352,9 @@ static NSString *hookStatus(int r) {
 
 static BOOL hookEngine(void) {
     if (gMSHook) return YES;
+    /* A sideloaded app may carry a Substrate stub that exports MSHookFunction but
+       can't patch anything. When JIT is on, our own patcher is the reliable choice. */
+    if (jitAvailable()) { gMSHook = jitHook; gEngineKind = 2; return YES; }
     gMSHook = (MSHookFn)dlsym(RTLD_DEFAULT, "MSHookFunction");
     if (gMSHook) { gEngineKind = 1; return YES; }
     const char *paths[] = {
