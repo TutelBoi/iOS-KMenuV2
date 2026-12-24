@@ -800,8 +800,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         fl[f] = on;
         if (!on) return;
         int r = hooksEnsure(f);
-        if (r < 0) [self st:@"mods" set:@"No hook engine found (needs Substrate / ElleKit)"];
-        else [self st:@"mods" set:[NSString stringWithFormat:@"Hook engine OK, hooks active: %d", hooksDone()]];
+        [self st:@"mods" set:[NSString stringWithFormat:@"%@ (active hooks: %d)", hookStatus(r), hooksDone()]];
     }];
 }
 
@@ -1061,7 +1060,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
             int r = hooksEnsure(F_NOPULL2);
             if (!gNoBound) { gNoBound = YES; gNP2Bound = YES; }
             NSString *c = setBoundaryLane(YES);
-            [self st:@"mods" set:r < 0 ? @"No hook engine found (needs Substrate / ElleKit)"
+            [self st:@"mods" set:r < 0 ? hookStatus(r)
                 : [NSString stringWithFormat:@"No pullback on: hooks %d, %@", hooksDone(), c]];
         } else {
             if (gNP2Bound) { gNoBound = NO; gNP2Bound = NO; motorBool(mSetBound, false); }
@@ -1238,7 +1237,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         self->_camPan.enabled = on;
         if (on) {
             int r = hooksEnsure(F_CAM);
-            [self st:@"cam" set:r < 0 ? @"No hook engine (needs Substrate / ElleKit)" : @"Freecam on: game input is off"];
+            [self st:@"cam" set:r < 0 ? hookStatus(r) : @"Freecam on: game input is off"];
         } else if (il2cppReady()) {
             camInputEnable(YES);
             camBendReapply();
@@ -1287,7 +1286,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         gFirstPerson = on;
         if (on) {
             int r = hooksEnsure(F_CAM);
-            [self st:@"cam" set:r < 0 ? @"No hook engine (needs Substrate / ElleKit)" : @"First person on"];
+            [self st:@"cam" set:r < 0 ? hookStatus(r) : @"First person on"];
         } else {
             fpRestore();
             [self st:@"cam" set:@"First person off"];
@@ -1508,7 +1507,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
 
 - (void)buildMods {
     [self beginPage];
-    [self note:@"Hooks need Substrate / ElleKit (jailbreak)" key:@"mods"];
+    [self note:@"Hooks need JIT enabled (SideStore / JitStreamer) or Substrate / ElleKit" key:@"mods"];
     [self section:@"GOD MODE"];
     [self modSwitch:@"God V1 (no impacts)" flag:F_GOD1];
     [self modSwitch:@"God V2 (cannot die)" flag:F_GOD2];

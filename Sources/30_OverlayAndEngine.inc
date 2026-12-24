@@ -144,10 +144,216 @@ static int gLastSeed = 0;
 typedef void (*MSHookFn)(void *symbol, void *replace, void **result);
 static MSHookFn gMSHook;
 
+/* ---------- JIT inline-hook engine (used when no Substrate / ElleKit) ----------
+   Needs the process to be debugged (CS_DEBUGGED), which is what "enable JIT"
+   (SideStore / AltStore / JitStreamer / etc.) does. Then code pages may be
+   patched and RWX memory may be created. */
+#include <mach/mach.h>
+#include <sys/mman.h>
+#include <libkern/OSCacheControl.h>
+#include <unistd.h>
+extern int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
+
+static int gEngineKind = 0;            /* 0 none, 1 Substrate/ElleKit, 2 JIT */
+static const char *gJitErr = "";
+
+static BOOL jitAvailable(void) {
+    uint32_t f = 0;
+    if (csops(getpid(), 0, &f, sizeof f) != 0) return NO;
+    return (f & 0x10000000u) != 0;     /* CS_DEBUGGED */
+}
+
+typedef struct { uintptr_t base; size_t used, size; } JitPool;
+static JitPool gJitPools[24];
+static int gJitPoolN = 0;
+#define JIT_CHUNK 0x4000
+
+static BOOL jitRWX(uintptr_t a, size_t n) {
+    return vm_protect(mach_task_self(), (vm_address_t)a, n, FALSE,
+                      VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE) == KERN_SUCCESS;
+}
+
+static uintptr_t jitChunk(uintptr_t nearTo) {
+    if (nearTo) {
+        uintptr_t base = nearTo & ~(uintptr_t)(JIT_CHUNK - 1);
+        for (int k = 1; k < 1750; k++) {
+            for (int s = 0; s < 2; s++) {
+                uintptr_t a = s ? base - (uintptr_t)k * 0x10000 : base + (uintptr_t)k * 0x10000;
+                vm_address_t va = (vm_address_t)a;
+                if (vm_allocate(mach_task_self(), &va, JIT_CHUNK, VM_FLAGS_FIXED) != KERN_SUCCESS) continue;
+                if (va == (vm_address_t)a && jitRWX(a, JIT_CHUNK)) return a;
+                vm_deallocate(mach_task_self(), va, JIT_CHUNK);
+                return 0;
+            }
+        }
+        return 0;
+    }
+    vm_address_t va = 0;
+    if (vm_allocate(mach_task_self(), &va, JIT_CHUNK, VM_FLAGS_ANYWHERE) == KERN_SUCCESS) {
+        if (jitRWX(va, JIT_CHUNK)) return va;
+        vm_deallocate(mach_task_self(), va, JIT_CHUNK);
+    }
+    void *p = mmap(NULL, JIT_CHUNK, PROT_READ | PROT_WRITE | PROT_EXEC,
+                   MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+    return p == MAP_FAILED ? 0 : (uintptr_t)p;
+}
+
+/* nearTo != 0: result must be within +-112 MB of nearTo (reachable by a B) */
+static void *jitAlloc(size_t n, uintptr_t nearTo) {
+    n = (n + 15) & ~(size_t)15;
+    for (int i = 0; i < gJitPoolN; i++) {
+        JitPool *p = &gJitPools[i];
+        if (p->size - p->used < n) continue;
+        if (nearTo) {
+            intptr_t d = (intptr_t)(p->base + p->used) - (intptr_t)nearTo;
+            if (d > 0x7000000 || d < -0x7000000) continue;
+        }
+        void *r = (void *)(p->base + p->used);
+        p->used += n;
+        return r;
+    }
+    if (gJitPoolN >= 24) return NULL;
+    uintptr_t b = jitChunk(nearTo);
+    if (!b) return NULL;
+    JitPool *p = &gJitPools[gJitPoolN++];
+    p->base = b; p->used = n; p->size = JIT_CHUNK;
+    return (void *)b;
+}
+
+static void jitMov64(uint32_t *o, int *n, int rd, uint64_t v) {
+    for (int i = 0; i < 4; i++)
+        o[(*n)++] = (i == 0 ? 0xD2800000u : 0xF2800000u) | ((uint32_t)i << 21)
+                  | ((uint32_t)((v >> (16 * i)) & 0xFFFF) << 5) | (uint32_t)rd;
+}
+
+/* LDR X16,#8 ; BR X16 ; .quad target   (quad kept 8-byte aligned) */
+static void jitAbsJump(uint32_t *o, int *n, uint64_t t) {
+    if (((uintptr_t)(o + *n)) & 7) o[(*n)++] = 0xD503201Fu;
+    o[(*n)++] = 0x58000050u;
+    o[(*n)++] = 0xD61F0200u;
+    memcpy(&o[*n], &t, 8);
+    *n += 2;
+}
+
+/* Copy one instruction to o[*n...], fixing it up if it is PC-relative.
+   Returns 0 when it cannot be relocated. */
+static int jitReloc(uint32_t in, uintptr_t pc, uint32_t *o, int *n) {
+    if ((in & 0x9F000000u) == 0x90000000u) {            /* ADRP */
+        int64_t imm = (int64_t)((((in >> 5) & 0x7FFFFu) << 2) | ((in >> 29) & 3u));
+        if (imm & 0x100000) imm -= 0x200000;
+        jitMov64(o, n, (int)(in & 31), (uint64_t)((int64_t)(pc & ~(uintptr_t)0xFFF) + imm * 4096));
+        return 1;
+    }
+    if ((in & 0x9F000000u) == 0x10000000u) {            /* ADR */
+        int64_t imm = (int64_t)((((in >> 5) & 0x7FFFFu) << 2) | ((in >> 29) & 3u));
+        if (imm & 0x100000) imm -= 0x200000;
+        jitMov64(o, n, (int)(in & 31), (uint64_t)((int64_t)pc + imm));
+        return 1;
+    }
+    if ((in & 0x3B000000u) == 0x18000000u) {            /* LDR (literal) */
+        uint32_t opc = in >> 30;
+        if (opc == 3 || (in & (1u << 26))) return 0;    /* PRFM / SIMD */
+        int64_t imm = (int64_t)((in >> 5) & 0x7FFFFu);
+        if (imm & 0x40000) imm -= 0x80000;
+        uint32_t rt = in & 31;
+        jitMov64(o, n, 16, (uint64_t)((int64_t)pc + imm * 4));
+        uint32_t base = opc == 0 ? 0xB9400000u : (opc == 1 ? 0xF9400000u : 0xB9800000u);
+        o[(*n)++] = base | (16u << 5) | rt;
+        return 1;
+    }
+    if ((in & 0xFC000000u) == 0x14000000u) {            /* B (tail jump) */
+        int64_t imm = (int64_t)(in & 0x3FFFFFFu);
+        if (imm & 0x2000000) imm -= 0x4000000;
+        jitAbsJump(o, n, (uint64_t)((int64_t)pc + imm * 4));
+        return 1;
+    }
+    if ((in & 0xFC000000u) == 0x94000000u) return 0;    /* BL */
+    if ((in & 0xFF000010u) == 0x54000000u) return 0;    /* B.cond */
+    if ((in & 0x7E000000u) == 0x34000000u) return 0;    /* CBZ / CBNZ */
+    if ((in & 0x7E000000u) == 0x36000000u) return 0;    /* TBZ / TBNZ */
+    o[(*n)++] = in;
+    return 1;
+}
+
+static BOOL jitPatch(uintptr_t addr, const void *data, size_t len) {
+    uintptr_t ps = (uintptr_t)vm_page_size;
+    uintptr_t pg = addr & ~(ps - 1);
+    size_t span = (size_t)(((addr + len + ps - 1) & ~(ps - 1)) - pg);
+    /* keep the page executable while writing so running threads don't fault */
+    kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)pg, span, FALSE,
+                                  VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE | VM_PROT_COPY);
+    if (kr != KERN_SUCCESS)
+        kr = vm_protect(mach_task_self(), (vm_address_t)pg, span, FALSE,
+                        VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+    if (kr != KERN_SUCCESS) return NO;
+    if (len == 4) {
+        uint32_t w; memcpy(&w, data, 4);
+        __atomic_store_n((uint32_t *)addr, w, __ATOMIC_RELEASE);
+    } else {
+        memcpy((void *)addr, data, len);
+    }
+    sys_icache_invalidate((void *)addr, len);
+    vm_protect(mach_task_self(), (vm_address_t)pg, span, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+    return YES;
+}
+
+/* Same contract as MSHookFunction(symbol, replace, &original). */
+static void jitHook(void *sym, void *rep, void **res) {
+    *res = NULL;
+    if (!sym || !rep) { gJitErr = "bad target"; return; }
+    uintptr_t t = (uintptr_t)sym;
+    const uint32_t *code = (const uint32_t *)t;
+    uint32_t *tr = (uint32_t *)jitAlloc(160, 0);
+    uint32_t *vn = (uint32_t *)jitAlloc(16, t);        /* NULL => long patch */
+    if (!tr) { gJitErr = "no executable memory (is JIT enabled?)"; return; }
+    int disp = vn ? 1 : 4;
+    int n = 0;
+    for (int i = 0; i < disp; i++) {
+        if (!jitReloc(code[i], t + 4 * (uintptr_t)i, tr, &n)) {
+            gJitErr = "function start can't be relocated"; return;
+        }
+    }
+    jitAbsJump(tr, &n, (uint64_t)(t + 4 * (uintptr_t)disp));
+    sys_icache_invalidate(tr, (size_t)n * 4);
+
+    uint32_t patch[4];
+    size_t plen;
+    if (vn) {
+        vn[0] = 0x58000050u; vn[1] = 0xD61F0200u;
+        uint64_t r = (uint64_t)(uintptr_t)rep;
+        memcpy(&vn[2], &r, 8);
+        sys_icache_invalidate(vn, 16);
+        int64_t off = ((int64_t)(intptr_t)vn - (int64_t)t) / 4;
+        patch[0] = 0x14000000u | ((uint32_t)off & 0x3FFFFFFu);
+        plen = 4;
+    } else {
+        plen = 16;
+    }
+    if (!vn) {
+        /* absolute jump written in place: LDR/BR at t, quad at t+8 */
+        patch[0] = 0x58000050u; patch[1] = 0xD61F0200u;
+        uint64_t r = (uint64_t)(uintptr_t)rep;
+        memcpy(&patch[2], &r, 8);
+    }
+    if (!jitPatch(t, patch, plen)) { gJitErr = "can't write code page (JIT not active?)"; return; }
+    *res = tr;
+}
+
+static const char *engineName(void) {
+    return gEngineKind == 1 ? "Substrate / ElleKit" : (gEngineKind == 2 ? "JIT patcher" : "none");
+}
+
+static NSString *hookStatus(int r) {
+    if (r < 0) return @"No hook engine: enable JIT (debugger attached) or use Substrate / ElleKit";
+    if (r == 0 && gEngineKind == 2 && gJitErr[0])
+        return [NSString stringWithFormat:@"JIT hook failed: %s", gJitErr];
+    return [NSString stringWithFormat:@"Hook engine: %s, new hooks: %d", engineName(), r];
+}
+
 static BOOL hookEngine(void) {
     if (gMSHook) return YES;
     gMSHook = (MSHookFn)dlsym(RTLD_DEFAULT, "MSHookFunction");
-    if (gMSHook) return YES;
+    if (gMSHook) { gEngineKind = 1; return YES; }
     const char *paths[] = {
         "/var/jb/usr/lib/libsubstrate.dylib", "/usr/lib/libsubstrate.dylib",
         "/var/jb/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
@@ -158,8 +364,9 @@ static BOOL hookEngine(void) {
         void *h = dlopen(paths[i], RTLD_NOW);
         if (!h) continue;
         gMSHook = (MSHookFn)dlsym(h, "MSHookFunction");
-        if (gMSHook) return YES;
+        if (gMSHook) { gEngineKind = 1; return YES; }
     }
+    if (jitAvailable()) { gMSHook = jitHook; gEngineKind = 2; return YES; }
     return NO;
 }
 
