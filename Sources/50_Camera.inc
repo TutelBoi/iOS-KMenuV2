@@ -44,6 +44,7 @@ static void *bendInst(void) {
 }
 
 static void camBend(float x, float y) {
+    crumb("bend: find BendShaderController");
     void *inst = bendInst();
     static void *m;
     if (!m) {
@@ -53,7 +54,9 @@ static void camBend(float x, float y) {
     if (!inst || !m) return;
     float a = x, b = y;
     void *args[2] = { &a, &b };
+    crumb("bend: calling ApplyBend");
     callOK(m, inst, args);
+    crumb("bend: ApplyBend done");
 }
 
 static void camBendRestore(void) {
@@ -123,10 +126,12 @@ static void camResetSettings(void) {
 }
 
 static void camApplyAnnette(void *self) {
+    crumb("cam: get transform");
     void *ctr = callM(mGetTr, self, NULL);
     void *mSetLP = meth("UnityEngine", "Transform", "set_localPosition", 1);
     void *mSetRot = meth("UnityEngine", "Transform", "set_rotation", 1);
     if (!ctr || !mSetLP || !mSetRot) return;
+    crumb("cam: fields");
     static void *fCam, *fShakeL, *fShakeP, *fTilt;
     if (!fCam) {
         void *k = il2cpp_object_get_class(self);
@@ -176,6 +181,7 @@ static void camApplyAnnette(void *self) {
         void *a[1] = { v };
         callOK(mSetLP, ctr, a);
     }
+    crumb("cam: motor / position");
     BOOL rotNow = gCamRot;
     if (gCamBHop) {
         static float bt = 0, spinT = 0;
@@ -196,6 +202,7 @@ static void camApplyAnnette(void *self) {
     }
     for (int i = 0; i < 3; i++) if (gCamSpin[i]) { gRCam[i] += gCamSpinSpeed; rotNow = YES; }
     if (rotNow) {
+        crumb("cam: set rotation");
         eulerQ3(gRCam[0], gRCam[1], gRCam[2], q);
         void *a[1] = { q };
         callOK(mSetRot, ctr, a);
@@ -206,6 +213,7 @@ static void camApplyAnnette(void *self) {
         callOK(mSetLP, ctr, a);
     }
     void *cam = NULL;
+    crumb("cam: camera settings");
     if (fCam) il2cpp_field_get_value(self, fCam, &cam);
     if (cam) {
         if (gCamOrtho) {
@@ -226,6 +234,7 @@ static void camApplyAnnette(void *self) {
         }
     }
     camBendTick();
+    crumb("cam: frame done");
 }
 
 static void camPost(void *self) {
@@ -241,7 +250,9 @@ static void camPost(void *self) {
 }
 
 static void h_CamGameplay(void *a, void *b, void *c, void *d) {
+    crumb("cam hook: running game camera code");
     o_CamGameplay(a, b, c, d);
+    crumb("cam hook: back in our code");
     gCamHookCalls++;
     if (!o_CamLate) camPost(a);
 }

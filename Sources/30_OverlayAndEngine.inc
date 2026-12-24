@@ -144,6 +144,60 @@ static int gLastSeed = 0;
 typedef void (*MSHookFn)(void *symbol, void *replace, void **result);
 static MSHookFn gMSHook;
 
+
+/* ---------- breadcrumbs: last risky step is kept in a file so a crash can be located ---------- */
+#include <fcntl.h>
+#include <unistd.h>
+static int gCrumbFd = -2;
+static char gCrumbPrev[96];
+static const char *gCrumbLast;
+static void crumbWrite(const char *s) {
+    if (gCrumbFd < 0) return;
+    char buf[96];
+    memset(buf, ' ', sizeof buf);
+    size_t l = strlen(s);
+    if (l > 94) l = 94;
+    memcpy(buf, s, l);
+    buf[94] = '\n'; buf[95] = 0;
+    pwrite(gCrumbFd, buf, 95, 0);
+}
+static void crumbInit(void) {
+    if (gCrumbFd != -2) return;
+    gCrumbFd = -1;
+    NSArray *d = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+    if (!d.count) return;
+    const char *path = [[d[0] stringByAppendingPathComponent:@"fz_crumb.txt"] fileSystemRepresentation];
+    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    if (fd < 0) return;
+    char buf[96] = { 0 };
+    ssize_t n = pread(fd, buf, 94, 0);
+    if (n > 0) {
+        buf[n] = 0;
+        for (int i = (int)n - 1; i >= 0 && (buf[i] == ' ' || buf[i] == '\n'); i--) buf[i] = 0;
+        if (strcmp(buf, "clean exit") != 0) strncpy(gCrumbPrev, buf, sizeof gCrumbPrev - 1);
+    }
+    gCrumbFd = fd;
+    crumbWrite("clean exit");
+    void (^clean)(NSNotification *) = ^(NSNotification *n2) { crumbWrite("clean exit"); gCrumbLast = NULL; };
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:clean];
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillTerminateNotification object:nil queue:nil usingBlock:clean];
+}
+static const char *crumbPrev(void) { crumbInit(); return gCrumbPrev; }
+/* s must be a string literal (compared by pointer to skip repeats) */
+static void crumb(const char *s) {
+    crumbInit();
+    if (s == gCrumbLast) return;
+    gCrumbLast = s;
+    crumbWrite(s);
+}
+static void crumbF(const char *fmt, const char *a) {
+    crumbInit();
+    char b[96];
+    snprintf(b, sizeof b, fmt, a);
+    gCrumbLast = NULL;
+    crumbWrite(b);
+}
+
 /* ---------- JIT inline-hook engine (used when no Substrate / ElleKit) ----------
    Needs the process to be debugged (CS_DEBUGGED), which is what "enable JIT"
    (SideStore / AltStore / JitStreamer / etc.) does. Then code pages may be
@@ -303,6 +357,7 @@ static void jitHook(void *sym, void *rep, void **res) {
     if (!sym || !rep) { gJitErr = "bad target"; return; }
     uintptr_t t = (uintptr_t)sym;
     const uint32_t *code = (const uint32_t *)t;
+    crumb("jit: allocating");
     uint32_t *tr = (uint32_t *)jitAlloc(160, 0);
     uint32_t *vn = (uint32_t *)jitAlloc(16, t);        /* NULL => long patch */
     if (!tr) { gJitErr = "no executable memory (is JIT enabled?)"; return; }
@@ -335,8 +390,10 @@ static void jitHook(void *sym, void *rep, void **res) {
         uint64_t r = (uint64_t)(uintptr_t)rep;
         memcpy(&patch[2], &r, 8);
     }
+    crumb("jit: writing code");
     if (!jitPatch(t, patch, plen)) { gJitErr = "can't write code page (JIT not active?)"; return; }
     *res = tr;
+    crumb("jit: hook written");
 }
 
 static const char *engineName(void) {

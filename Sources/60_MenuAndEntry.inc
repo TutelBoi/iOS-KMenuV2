@@ -34,7 +34,7 @@ static BOOL gNP2Bound = NO;           // 'No boundary impact' was switched on by
 static BOOL gRailBounceEn = NO, gRailBounceRun = NO;   // menu switch / currently bouncing
 static float gRailPace = 0.17f;                        // seconds per full up-and-down cycle
 static int gBounceStep = 0, gBounceCalls = 0, gBounceFails = 0, gBouncePresses = 0;
-static BOOL gRailHopMode = YES;      // move the character up and down directly (reliable); NO = game jump + dive
+static BOOL gRailHopMode = NO;       // YES = move the character up and down by position; NO (default) = game jump + dive
 static float gRailHopH = 0, gHopBaseY = 0;
 static float gHopUsedH = 0;
 static CFTimeInterval gBounceNext = 0, gRailLastSnapT = 0;
@@ -1507,7 +1507,12 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
 
 - (void)buildMods {
     [self beginPage];
-    [self note:@"Hooks need JIT enabled (SideStore / JitStreamer) or Substrate / ElleKit" key:@"mods"];
+    {
+        const char *cp = crumbPrev();
+        NSString *base = @"Hooks need JIT enabled (SideStore / JitStreamer) or Substrate / ElleKit";
+        if (cp && cp[0]) base = [base stringByAppendingFormat:@"\nLast run stopped at: %s", cp];
+        [self note:base key:@"mods"];
+    }
     [self section:@"GOD MODE"];
     [self modSwitch:@"God V1 (no impacts)" flag:F_GOD1];
     [self modSwitch:@"God V2 (cannot die)" flag:F_GOD2];

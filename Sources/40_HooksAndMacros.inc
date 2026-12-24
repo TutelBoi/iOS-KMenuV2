@@ -243,7 +243,9 @@ static int hooksEnsure(int flag) {
         void *mi = k ? il2cpp_class_get_method_from_name(k, h->m, h->np) : NULL;
         void *fn = mi ? *(void **)mi : NULL;
         if (!fn) continue;
+        crumbF("installing hook %s", h->m);
         gMSHook(fn, h->repl, h->orig);
+        crumbF("installed hook %s", h->m);
         if (!*h->orig && gEngineKind == 1 && jitAvailable()) jitHook(fn, h->repl, h->orig);
         if (*h->orig) { h->done = YES; ok++; }
     }
