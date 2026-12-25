@@ -150,6 +150,7 @@ static MSHookFn gMSHook;
 #include <unistd.h>
 static int gCrumbFd = -2;
 static char gCrumbPrev[96];
+static char gInfo[96];
 static const char *gCrumbLast;
 static void crumbWrite(const char *s) {
     if (gCrumbFd < 0) return;
@@ -198,7 +199,6 @@ static void crumbInit(void) {
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:clean];
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillTerminateNotification object:nil queue:nil usingBlock:clean];
 }
-static char gInfo[96];
 static void crumbInfo(const char *s) {
     crumbInit();
     snprintf(gInfo, sizeof gInfo, "%s", s);
