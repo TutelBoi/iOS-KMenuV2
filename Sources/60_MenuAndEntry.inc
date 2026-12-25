@@ -1515,6 +1515,9 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         UILabel *il = [self note:[NSString stringWithFormat:@"Hook info: %s", crumbInfoText()] key:@"hookinfo"];
         il.adjustsFontSizeToFitWidth = YES;
         il.minimumScaleFactor = 0.5f;
+        UILabel *xl = [self note:[NSString stringWithFormat:@"Crash: %s", crashPrevText()] key:@"crashinfo"];
+        xl.adjustsFontSizeToFitWidth = YES;
+        xl.minimumScaleFactor = 0.45f;
     }
     [self section:@"GOD MODE"];
     [self modSwitch:@"God V1 (no impacts)" flag:F_GOD1];

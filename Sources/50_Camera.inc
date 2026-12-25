@@ -234,7 +234,7 @@ static void camApplyAnnette(void *self) {
         }
     }
     camBendTick();
-    crumb("cam: frame done");
+    crumbN("cam: our camera code done, call #%d", gCamHookCalls);
 }
 
 static void camPost(void *self) {
@@ -250,7 +250,7 @@ static void camPost(void *self) {
 }
 
 static void h_CamGameplay(void *a, void *b, void *c, void *d) {
-    crumb("cam hook: running game camera code");
+    crumbN("cam hook: game camera code, call #%d", gCamHookCalls + 1);
     o_CamGameplay(a, b, c, d);
     crumb("cam hook: back in our code");
     gCamHookCalls++;

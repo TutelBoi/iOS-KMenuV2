@@ -151,6 +151,8 @@ static MSHookFn gMSHook;
 static int gCrumbFd = -2;
 static char gCrumbPrev[96];
 static char gInfo[96];
+static char gCrashPrev[96];
+static void crashInstall(void);
 static const char *gCrumbLast;
 static void crumbWrite(const char *s) {
     if (gCrumbFd < 0) return;
@@ -193,7 +195,22 @@ static void crumbInit(void) {
             snprintf(gInfo, sizeof gInfo, "%s", ib);
         }
     }
+    {
+        char cb[96] = { 0 };
+        ssize_t m = pread(fd, cb, 94, 192);
+        snprintf(gCrashPrev, sizeof gCrashPrev, "%s", "(none recorded)");
+        if (m > 0) {
+            cb[m] = 0;
+            for (int i = (int)m - 1; i >= 0 && (cb[i] == ' ' || cb[i] == '\n'); i--) cb[i] = 0;
+            if (cb[0]) snprintf(gCrashPrev, sizeof gCrashPrev, "%s", cb);
+        }
+        char blank[96];
+        memset(blank, ' ', sizeof blank);
+        blank[94] = '\n'; blank[95] = 0;
+        pwrite(fd, blank, 95, 192);
+    }
     gCrumbFd = fd;
+    crashInstall();
     crumbWrite("clean exit");
     void (^clean)(NSNotification *) = ^(NSNotification *n2) { crumbWrite("clean exit"); gCrumbLast = NULL; };
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:clean];
@@ -214,12 +231,77 @@ static void crumbInfo(const char *s) {
 static const char *crumbPrev(void) { crumbInit(); return gCrumbPrev; }
 static const char *crumbInfoText(void) { crumbInit(); return gInfo; }
 static const char *gJitName = "";
+
+/* ---------- crash recorder: writes signal, fault address, pc and lr to the log file ---------- */
+#include <signal.h>
+#include <sys/ucontext.h>
+#include <mach/mach.h>
+static struct sigaction gOldSA[32];
+static BOOL gCrashInstalled = NO;
+static void *gPoolLookup(uint64_t a, uint64_t *off);   /* defined with the JIT pools below */
+static void crashFmt(uint64_t a, char *out, size_t n) {
+    uint64_t off;
+    if (gPoolLookup(a, &off)) { snprintf(out, n, "jit+%llx", (unsigned long long)off); return; }
+    Dl_info di;
+    if (a && dladdr((void *)(uintptr_t)a, &di) && di.dli_fname && di.dli_fbase) {
+        const char *b = strrchr(di.dli_fname, '/');
+        snprintf(out, n, "%s+%llx", b ? b + 1 : di.dli_fname, (unsigned long long)(a - (uint64_t)(uintptr_t)di.dli_fbase));
+        return;
+    }
+    snprintf(out, n, "%llx", (unsigned long long)a);
+}
+static void crashHandler(int sig, siginfo_t *si, void *uc) {
+    ucontext_t *u = (ucontext_t *)uc;
+    uint64_t pc = (uint64_t)(uintptr_t)arm_thread_state64_get_pc(u->uc_mcontext->__ss);
+    uint64_t lr = (uint64_t)(uintptr_t)arm_thread_state64_get_lr(u->uc_mcontext->__ss);
+    char spc[48], slr[48], b[96];
+    crashFmt(pc, spc, sizeof spc);
+    crashFmt(lr, slr, sizeof slr);
+    snprintf(b, sizeof b, "SIG%d fa=%llx pc=%s lr=%s", sig, (unsigned long long)(uintptr_t)si->si_addr, spc, slr);
+    if (gCrumbFd >= 0) {
+        char rec[96];
+        memset(rec, ' ', sizeof rec);
+        size_t l = strlen(b);
+        if (l > 94) l = 94;
+        memcpy(rec, b, l);
+        rec[94] = '\n'; rec[95] = 0;
+        pwrite(gCrumbFd, rec, 95, 192);
+    }
+    struct sigaction *o = &gOldSA[sig];
+    if ((o->sa_flags & SA_SIGINFO) && o->sa_sigaction) { o->sa_sigaction(sig, si, uc); return; }
+    if (!(o->sa_flags & SA_SIGINFO) && o->sa_handler && o->sa_handler != SIG_DFL && o->sa_handler != SIG_IGN) { o->sa_handler(sig); return; }
+    signal(sig, SIG_DFL);
+}
+static void crashInstall(void) {
+    if (gCrashInstalled) return;
+    gCrashInstalled = YES;
+    static char altStack[65536];
+    stack_t ss = { .ss_sp = altStack, .ss_size = sizeof altStack, .ss_flags = 0 };
+    sigaltstack(&ss, NULL);
+    int sigs[5] = { SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGABRT };
+    for (int i = 0; i < 5; i++) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_sigaction = crashHandler;
+        sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        sigemptyset(&sa.sa_mask);
+        sigaction(sigs[i], &sa, &gOldSA[sigs[i]]);
+    }
+}
+static const char *crashPrevText(void) { crumbInit(); return gCrashPrev; }
 /* s must be a string literal (compared by pointer to skip repeats) */
 static void crumb(const char *s) {
     crumbInit();
     if (s == gCrumbLast) return;
     gCrumbLast = s;
     crumbWrite(s);
+}
+static void crumbN(const char *fmt, int n) {
+    crumbInit();
+    char b[96];
+    snprintf(b, sizeof b, fmt, n);
+    gCrumbLast = NULL;
+    crumbWrite(b);
 }
 static void crumbF(const char *fmt, const char *a) {
     crumbInit();
@@ -252,6 +334,14 @@ typedef struct { uintptr_t base; size_t used, size; } JitPool;
 static JitPool gJitPools[24];
 static int gJitPoolN = 0;
 #define JIT_CHUNK 0x4000
+static void *gPoolLookup(uint64_t a, uint64_t *off) {
+    for (int i = 0; i < gJitPoolN; i++)
+        if (a >= gJitPools[i].base && a < gJitPools[i].base + gJitPools[i].size) {
+            *off = a - gJitPools[i].base;
+            return (void *)(uintptr_t)gJitPools[i].base;
+        }
+    return NULL;
+}
 
 static BOOL jitRWX(uintptr_t a, size_t n) {
     return vm_protect(mach_task_self(), (vm_address_t)a, n, FALSE,
