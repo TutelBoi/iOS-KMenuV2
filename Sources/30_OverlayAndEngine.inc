@@ -164,17 +164,24 @@ static void crumbWrite(const char *s) {
 static void crumbInit(void) {
     if (gCrumbFd != -2) return;
     gCrumbFd = -1;
-    NSArray *d = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
-    if (!d.count) return;
-    const char *path = [[d[0] stringByAppendingPathComponent:@"fz_crumb.txt"] fileSystemRepresentation];
-    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    strcpy(gCrumbPrev, "(log file unavailable)");
+    int fd = -1;
+    NSSearchPathDirectory dirs[2] = { NSDocumentDirectory, NSCachesDirectory };
+    for (int i = 0; i < 2 && fd < 0; i++) {
+        NSArray *d = NSSearchPathForDirectoriesInDomains(dirs[i], NSUserDomainMask, YES);
+        if (!d.count) continue;
+        const char *path = [[d[0] stringByAppendingPathComponent:@"fz_crumb.txt"] fileSystemRepresentation];
+        fd = open(path, O_RDWR | O_CREAT, 0644);
+    }
     if (fd < 0) return;
     char buf[96] = { 0 };
     ssize_t n = pread(fd, buf, 94, 0);
+    strcpy(gCrumbPrev, "(first run, nothing recorded yet)");
     if (n > 0) {
         buf[n] = 0;
         for (int i = (int)n - 1; i >= 0 && (buf[i] == ' ' || buf[i] == '\n'); i--) buf[i] = 0;
-        if (strcmp(buf, "clean exit") != 0) strncpy(gCrumbPrev, buf, sizeof gCrumbPrev - 1);
+        if (strcmp(buf, "clean exit") == 0) strcpy(gCrumbPrev, "(previous run closed normally)");
+        else snprintf(gCrumbPrev, sizeof gCrumbPrev, "%s", buf);
     }
     gCrumbFd = fd;
     crumbWrite("clean exit");

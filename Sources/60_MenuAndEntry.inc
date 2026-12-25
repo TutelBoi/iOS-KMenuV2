@@ -1510,7 +1510,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     {
         const char *cp = crumbPrev();
         NSString *base = @"Hooks need JIT enabled (SideStore / JitStreamer) or Substrate / ElleKit";
-        if (cp && cp[0]) base = [base stringByAppendingFormat:@"\nLast run stopped at: %s", cp];
+        if (cp && cp[0]) base = [base stringByAppendingFormat:@"\nLast run: %s", cp];
         [self note:base key:@"mods"];
     }
     [self section:@"GOD MODE"];
@@ -1741,7 +1741,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         NSString *hr = hookReport(camOn);
         if (hr && ![hr isEqualToString:lastHookMsg]) {
             const char *cp = crumbPrev();
-            NSString *full = (cp && cp[0]) ? [hr stringByAppendingFormat:@"\nLast run stopped at: %s", cp] : hr;
+            NSString *full = (cp && cp[0]) ? [hr stringByAppendingFormat:@"\nLast run: %s", cp] : hr;
             [self st:@"mods" set:full];
             [self st:@"cam" set:full];
         }
