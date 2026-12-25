@@ -244,6 +244,7 @@ static int hooksEnsure(int flag) {
         void *fn = mi ? *(void **)mi : NULL;
         if (!fn) continue;
         crumbF("installing hook %s", h->m);
+        gJitName = h->m;
         gMSHook(fn, h->repl, h->orig);
         crumbF("installed hook %s", h->m);
         if (!*h->orig && gEngineKind == 1 && jitAvailable()) jitHook(fn, h->repl, h->orig);

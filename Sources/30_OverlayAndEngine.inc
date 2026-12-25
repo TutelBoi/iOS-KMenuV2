@@ -183,13 +183,37 @@ static void crumbInit(void) {
         if (strcmp(buf, "clean exit") == 0) strcpy(gCrumbPrev, "(previous run closed normally)");
         else snprintf(gCrumbPrev, sizeof gCrumbPrev, "%s", buf);
     }
+    {
+        char ib[96] = { 0 };
+        ssize_t m = pread(fd, ib, 94, 96);
+        if (m > 0) {
+            ib[m] = 0;
+            for (int i = (int)m - 1; i >= 0 && (ib[i] == ' ' || ib[i] == '\n'); i--) ib[i] = 0;
+            snprintf(gInfo, sizeof gInfo, "%s", ib);
+        }
+    }
     gCrumbFd = fd;
     crumbWrite("clean exit");
     void (^clean)(NSNotification *) = ^(NSNotification *n2) { crumbWrite("clean exit"); gCrumbLast = NULL; };
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:clean];
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillTerminateNotification object:nil queue:nil usingBlock:clean];
 }
+static char gInfo[96];
+static void crumbInfo(const char *s) {
+    crumbInit();
+    snprintf(gInfo, sizeof gInfo, "%s", s);
+    if (gCrumbFd < 0) return;
+    char buf[96];
+    memset(buf, ' ', sizeof buf);
+    size_t l = strlen(s);
+    if (l > 94) l = 94;
+    memcpy(buf, s, l);
+    buf[94] = '\n'; buf[95] = 0;
+    pwrite(gCrumbFd, buf, 95, 96);
+}
 static const char *crumbPrev(void) { crumbInit(); return gCrumbPrev; }
+static const char *crumbInfoText(void) { crumbInit(); return gInfo; }
+static const char *gJitName = "";
 /* s must be a string literal (compared by pointer to skip repeats) */
 static void crumb(const char *s) {
     crumbInit();
@@ -397,9 +421,15 @@ static void jitHook(void *sym, void *rep, void **res) {
         uint64_t r = (uint64_t)(uintptr_t)rep;
         memcpy(&patch[2], &r, 8);
     }
+    {
+        char ib[96];
+        snprintf(ib, sizeof ib, "%s %s %08X %08X %08X %08X", gJitName, vn ? "near" : "FAR",
+                 code[0], code[1], code[2], code[3]);
+        crumbInfo(ib);
+    }
     crumb("jit: writing code");
-    if (!jitPatch(t, patch, plen)) { gJitErr = "can't write code page (JIT not active?)"; return; }
-    *res = tr;
+    *res = tr;   /* valid before the patch goes live, so a call right after patching can't see NULL */
+    if (!jitPatch(t, patch, plen)) { *res = NULL; gJitErr = "can't write code page (JIT not active?)"; return; }
     crumb("jit: hook written");
 }
 
