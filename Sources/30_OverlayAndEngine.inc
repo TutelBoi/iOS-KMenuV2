@@ -258,28 +258,45 @@ static BOOL jitRWX(uintptr_t a, size_t n) {
                       VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE) == KERN_SUCCESS;
 }
 
+static char gJitMemKind = '?';   /* v = vm_allocate, m = mmap(MAP_JIT) */
+
 static uintptr_t jitChunk(uintptr_t nearTo) {
     if (nearTo) {
         uintptr_t base = nearTo & ~(uintptr_t)(JIT_CHUNK - 1);
-        for (int k = 1; k < 1750; k++) {
+        BOOL vmOk = YES;
+        for (int k = 1; k < 1750 && vmOk; k++) {
             for (int s = 0; s < 2; s++) {
                 uintptr_t a = s ? base - (uintptr_t)k * 0x10000 : base + (uintptr_t)k * 0x10000;
                 vm_address_t va = (vm_address_t)a;
                 if (vm_allocate(mach_task_self(), &va, JIT_CHUNK, VM_FLAGS_FIXED) != KERN_SUCCESS) continue;
-                if (va == (vm_address_t)a && jitRWX(a, JIT_CHUNK)) return a;
+                if (va == (vm_address_t)a && jitRWX(a, JIT_CHUNK)) { gJitMemKind = 'v'; return a; }
                 vm_deallocate(mach_task_self(), va, JIT_CHUNK);
-                return 0;
+                vmOk = NO;      /* this kind of memory can't be made executable here */
+                break;
+            }
+        }
+        /* second way: ask for MAP_JIT memory at a hint address (never MAP_FIXED, so nothing is overwritten) */
+        for (int k = 1; k < 1750; k++) {
+            for (int s = 0; s < 2; s++) {
+                uintptr_t a = s ? base - (uintptr_t)k * 0x10000 : base + (uintptr_t)k * 0x10000;
+                void *p = mmap((void *)a, JIT_CHUNK, PROT_READ | PROT_WRITE | PROT_EXEC,
+                               MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+                if (p == MAP_FAILED) continue;
+                intptr_t d = (intptr_t)p - (intptr_t)nearTo;
+                if (d < 0x7000000 && d > -0x7000000) { gJitMemKind = 'm'; return (uintptr_t)p; }
+                munmap(p, JIT_CHUNK);
             }
         }
         return 0;
     }
     vm_address_t va = 0;
     if (vm_allocate(mach_task_self(), &va, JIT_CHUNK, VM_FLAGS_ANYWHERE) == KERN_SUCCESS) {
-        if (jitRWX(va, JIT_CHUNK)) return va;
+        if (jitRWX(va, JIT_CHUNK)) { gJitMemKind = 'v'; return va; }
         vm_deallocate(mach_task_self(), va, JIT_CHUNK);
     }
     void *p = mmap(NULL, JIT_CHUNK, PROT_READ | PROT_WRITE | PROT_EXEC,
                    MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+    if (p != MAP_FAILED) gJitMemKind = 'm';
     return p == MAP_FAILED ? 0 : (uintptr_t)p;
 }
 
@@ -360,17 +377,40 @@ static int jitReloc(uint32_t in, uintptr_t pc, uint32_t *o, int *n) {
     return 1;
 }
 
+static thread_act_array_t gSusp;
+static mach_msg_type_number_t gSuspN;
+/* Freeze every other thread while code is rewritten, so nothing can run half-patched code. */
+static void jitStop(void) {
+    gSusp = NULL; gSuspN = 0;
+    if (task_threads(mach_task_self(), &gSusp, &gSuspN) != KERN_SUCCESS) { gSusp = NULL; gSuspN = 0; return; }
+    thread_t me = mach_thread_self();
+    for (mach_msg_type_number_t i = 0; i < gSuspN; i++) if (gSusp[i] != me) thread_suspend(gSusp[i]);
+    mach_port_deallocate(mach_task_self(), me);
+}
+static void jitGo(void) {
+    if (!gSusp) return;
+    thread_t me = mach_thread_self();
+    for (mach_msg_type_number_t i = 0; i < gSuspN; i++) {
+        if (gSusp[i] != me) thread_resume(gSusp[i]);
+        mach_port_deallocate(mach_task_self(), gSusp[i]);
+    }
+    mach_port_deallocate(mach_task_self(), me);
+    vm_deallocate(mach_task_self(), (vm_address_t)gSusp, gSuspN * sizeof(thread_t));
+    gSusp = NULL; gSuspN = 0;
+}
+
 static BOOL jitPatch(uintptr_t addr, const void *data, size_t len) {
     uintptr_t ps = (uintptr_t)vm_page_size;
     uintptr_t pg = addr & ~(ps - 1);
     size_t span = (size_t)(((addr + len + ps - 1) & ~(ps - 1)) - pg);
+    jitStop();
     /* keep the page executable while writing so running threads don't fault */
     kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)pg, span, FALSE,
                                   VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE | VM_PROT_COPY);
     if (kr != KERN_SUCCESS)
         kr = vm_protect(mach_task_self(), (vm_address_t)pg, span, FALSE,
                         VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
-    if (kr != KERN_SUCCESS) return NO;
+    if (kr != KERN_SUCCESS) { jitGo(); return NO; }
     if (len == 4) {
         uint32_t w; memcpy(&w, data, 4);
         __atomic_store_n((uint32_t *)addr, w, __ATOMIC_RELEASE);
@@ -379,6 +419,7 @@ static BOOL jitPatch(uintptr_t addr, const void *data, size_t len) {
     }
     sys_icache_invalidate((void *)addr, len);
     vm_protect(mach_task_self(), (vm_address_t)pg, span, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+    jitGo();
     return YES;
 }
 
@@ -423,7 +464,7 @@ static void jitHook(void *sym, void *rep, void **res) {
     }
     {
         char ib[96];
-        snprintf(ib, sizeof ib, "%s %s %08X %08X %08X %08X", gJitName, vn ? "near" : "FAR",
+        snprintf(ib, sizeof ib, "%s %s%c %08X %08X %08X %08X", gJitName, vn ? "near" : "FAR", gJitMemKind,
                  code[0], code[1], code[2], code[3]);
         crumbInfo(ib);
     }
