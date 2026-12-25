@@ -240,6 +240,8 @@ static void camApplyAnnette(void *self) {
 /* World bend, lens settings and shake values don't need the per-frame camera hook:
    they are applied from the menu timer, so no code patching is involved. */
 static void camNoHookTick(void) {
+    /* do nothing (and touch no game code) unless one of these is switched on */
+    if (!(gCamBendOn || gCamAutoBend || gCamOrtho || gCamAspectOn || gCamDeferred || gCamShakeOn)) return;
     if (!il2cppReady() || !unityInit()) return;
     if (gCamBendOn || gCamAutoBend) camBendTick();
     if (gCamOrtho || (gCamAspectOn && gAspectV != 0) || gCamDeferred) {
