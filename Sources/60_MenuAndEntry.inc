@@ -1293,44 +1293,39 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         }
     }];
 
-    [self section:@"WORLD BEND / LENS (needs hooks)"];
+    [self section:@"WORLD BEND / LENS"];
     [self fld:@"Bend X" key:@"bendx" text:@"-0.0005" kb:KBN];
     [self fld:@"Bend Y" key:@"bendy" text:@"-0.0003" kb:KBN];
     [self sw:@"Custom world bend" block:^(BOOL on) {
         gCamBendOn = on;
-        if (on) hooksEnsure(F_CAM);
-        else if (il2cppReady()) camBendReapply();
+        if (il2cppReady()) camBendReapply();
     }];
     [self fld:@"Auto bend strength" key:@"abs" text:@"0.001" kb:KBN];
     [self fld:@"Auto bend speed" key:@"abspd" text:@"0.05" kb:KBN];
     [self sw:@"Auto bend (swaying curve)" block:^(BOOL on) {
         gCamAutoBend = on;
-        if (on) hooksEnsure(F_CAM);
-        else if (il2cppReady()) camBendReapply();
+        if (il2cppReady()) camBendReapply();
     }];
     [self fld:@"Orthographic size" key:@"orsize" text:@"20" kb:KBN];
     [self sw:@"Orthographic camera" block:^(BOOL on) {
         gCamOrtho = on;
-        if (on) hooksEnsure(F_CAM);
-        else camResetSettings();
+        if (!on) camResetSettings();
     }];
     [self fld:@"Aspect ratio (0 = default)" key:@"aspect" text:@"0" kb:KBN];
     [self sw:@"Custom aspect ratio" block:^(BOOL on) {
         gCamAspectOn = on;
-        if (on) hooksEnsure(F_CAM);
-        else camResetSettings();
+        if (!on) camResetSettings();
     }];
     [self sw:@"Deferred rendering path" block:^(BOOL on) {
         gCamDeferred = on;
-        if (on) hooksEnsure(F_CAM);
-        else camResetSettings();
+        if (!on) camResetSettings();
     }];
 
-    [self section:@"CAMERA SHAKE (needs hooks)"];
+    [self section:@"CAMERA SHAKE"];
     [self fld:@"Shake duration" key:@"shl" text:@"0" kb:KBN];
     [self fld:@"Shake power" key:@"shp" text:@"0" kb:KBN];
     [self fld:@"Tilt" key:@"tilt" text:@"0" kb:KBN];
-    [self sw:@"Apply shake values" block:^(BOOL on) { gCamShakeOn = on; if (on) hooksEnsure(F_CAM); }];
+    [self sw:@"Apply shake values" block:^(BOOL on) { gCamShakeOn = on; }];
     [self btn:@"Revive effect" color:0x4A4A5A slot:0 of:3 block:^{ [self st:@"cam" set:camEffect("PlayReviveEffect") ? @"Revive effect played" : @"Not available"]; }];
     [self btn:@"Stripes on" color:0x4A4A5A slot:1 of:3 block:^{ [self st:@"cam" set:camEffect("PlaySpeedStripes") ? @"Speed stripes on" : @"Not available"]; }];
     [self btn:@"Stripes off" color:0x4A4A5A slot:2 of:3 block:^{ [self st:@"cam" set:camEffect("StopSpeedStripes") ? @"Speed stripes off" : @"Not available"]; }];
@@ -1740,7 +1735,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     }
     if (gMacRec || gMacPlay) [self st:@"mac" set:gMacPlay ? [NSString stringWithFormat:@"Playing %d / %d", gMacIdx, gMacN] : [NSString stringWithFormat:@"Recording: %d events", gMacN]];
     BOOL camOn = gCamRot || gCamPosOn || gFirstPerson || gFreecam || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2]
-        || gCamBendOn || gCamAutoBend || gCamOrtho || gCamAspectOn || gCamDeferred || gCamShakeOn || gEspOn;
+        || gEspOn;
     hooksRetry(camOn);
     {
         static NSString *lastHookMsg;
@@ -1785,7 +1780,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         if ((audSkip++ & 1) == 0) audioTick();
     }
     if (gCamOn) camTick();
-    if ((gCamBendOn || gCamAutoBend) && !hookInstalled(F_CAM)) camBendTick();
+    if (!hookInstalled(F_CAM)) camNoHookTick();
     if (gTrSpin && gTrains.n) {
         float v[3] = { gTrRate[0] * dt, gTrRate[1] * dt, gTrRate[2] * dt };
         tlApply(&gTrains, mRotate, v);

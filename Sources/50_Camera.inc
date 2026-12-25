@@ -237,6 +237,49 @@ static void camApplyAnnette(void *self) {
     crumbN("cam: our camera code done, call #%d", gCamHookCalls);
 }
 
+/* World bend, lens settings and shake values don't need the per-frame camera hook:
+   they are applied from the menu timer, so no code patching is involved. */
+static void camNoHookTick(void) {
+    if (!il2cppReady() || !unityInit()) return;
+    if (gCamBendOn || gCamAutoBend) camBendTick();
+    if (gCamOrtho || (gCamAspectOn && gAspectV != 0) || gCamDeferred) {
+        void *cam = callM(meth("UnityEngine", "Camera", "get_main", 0), NULL, NULL);
+        if (cam) {
+            if (gCamOrtho) {
+                bool t = true;
+                void *a1[1] = { &t };
+                void *a2[1] = { &gOrthoSize };
+                callOK(meth("UnityEngine", "Camera", "set_orthographic", 1), cam, a1);
+                callOK(meth("UnityEngine", "Camera", "set_orthographicSize", 1), cam, a2);
+            }
+            if (gCamAspectOn && gAspectV != 0) {
+                void *a[1] = { &gAspectV };
+                callOK(meth("UnityEngine", "Camera", "set_aspect", 1), cam, a);
+            }
+            if (gCamDeferred) {
+                int rp = 3;
+                void *a[1] = { &rp };
+                callOK(meth("UnityEngine", "Camera", "set_renderingPath", 1), cam, a);
+            }
+        }
+    }
+    if (gCamShakeOn) {
+        void *k = cls("SYBO.Subway", "CameraController");
+        if (!k) return;
+        void *fL = il2cpp_class_get_field_from_name(k, "_shakeLength");
+        void *fP = il2cpp_class_get_field_from_name(k, "_shakePower");
+        void *fT = il2cpp_class_get_field_from_name(k, "_tiltOffset");
+        uint64_t len;
+        void **items = findAll(k, &len);
+        for (uint64_t i = 0; i < len; i++) {
+            if (!items[i]) continue;
+            if (gShakeLen > 0 && fL) il2cpp_field_set_value(items[i], fL, &gShakeLen);
+            if (gShakePow > 0 && fP) il2cpp_field_set_value(items[i], fP, &gShakePow);
+            if (gTilt != 0 && fT) il2cpp_field_set_value(items[i], fT, &gTilt);
+        }
+    }
+}
+
 static void camPost(void *self) {
     if (!il2cppReady() || !unityInit()) return;
     if (gFreecam || gFirstPerson || gCamRot || gCamPosOn || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2] ||
