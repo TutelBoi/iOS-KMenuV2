@@ -1507,11 +1507,11 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
 
 - (void)buildMods {
     [self beginPage];
+    [self note:@"Hooks need JIT enabled (SideStore / JitStreamer) or Substrate / ElleKit" key:@"mods"];
     {
-        const char *cp = crumbPrev();
-        NSString *base = @"Hooks need JIT enabled (SideStore / JitStreamer) or Substrate / ElleKit";
-        if (cp && cp[0]) base = [base stringByAppendingFormat:@"\nLast run: %s", cp];
-        [self note:base key:@"mods"];
+        UILabel *cl = [self note:[NSString stringWithFormat:@"Last run: %s", crumbPrev()] key:@"crumb"];
+        cl.adjustsFontSizeToFitWidth = YES;
+        cl.minimumScaleFactor = 0.55f;
     }
     [self section:@"GOD MODE"];
     [self modSwitch:@"God V1 (no impacts)" flag:F_GOD1];
@@ -1740,10 +1740,8 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         static NSString *lastHookMsg;
         NSString *hr = hookReport(camOn);
         if (hr && ![hr isEqualToString:lastHookMsg]) {
-            const char *cp = crumbPrev();
-            NSString *full = (cp && cp[0]) ? [hr stringByAppendingFormat:@"\nLast run: %s", cp] : hr;
-            [self st:@"mods" set:full];
-            [self st:@"cam" set:full];
+            [self st:@"mods" set:hr];
+            [self st:@"cam" set:hr];
         }
         lastHookMsg = hr;
     }
