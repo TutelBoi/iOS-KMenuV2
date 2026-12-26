@@ -1,3 +1,5 @@
+static float gFpEye[3];          /* eye position relative to the motor, measured from the model */
+static BOOL gFpEyeHave = NO;
 static BOOL gFreecam = NO, gCamRot = NO, gCamPosOn = NO, gCamBHop = NO, gCamAutoBend = NO, gCamBendOn = NO;
 static BOOL gCamOrtho = NO, gCamAspectOn = NO, gCamDeferred = NO, gCamShakeOn = NO, gFcInit = NO;
 static BOOL gCamSpin[3] = { NO, NO, NO };
@@ -429,8 +431,6 @@ static void h_CamLate(void *a, void *b, void *c, void *d) {
 }
 
 static uint32_t gFpR[160];
-static float gFpEye[3];          /* eye position relative to the motor, measured from the model */
-static BOOL gFpEyeHave = NO;
 static int gFpN = 0;
 
 static void fpRestore(void) {
