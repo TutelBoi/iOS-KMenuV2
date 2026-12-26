@@ -1747,7 +1747,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
         lastHookMsg = hr;
     }
     if (camOn)
-        [self st:@"cam" set:[NSString stringWithFormat:@"Camera hook: %s | calls %d", hookInstalled(F_CAM) ? "installed" : "NOT installed", gCamHookCalls]];
+        [self st:@"cam" set:[NSString stringWithFormat:@"Camera: direct control %s | frames %d", gCamLoopCtl ? "active" : "waiting for a run", gCamHookCalls]];
     if (gEspOn) {
         espRefresh();
         [self st:@"esp" set:[NSString stringWithFormat:@"ESP: %d tracked, %d on screen", gEspN, gEspDrawn]];
@@ -2088,6 +2088,7 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     [self buildMods];
     [self buildSettings];
     [self selectTab:0];
+    camLoopStart();
     CGFloat WW = w.bounds.size.width, HH = w.bounds.size.height;
     _joy = [[FZJoystick alloc] initWithFrame:CGRectMake(20, HH - 190, 130, 130)];
     _joy.hidden = YES;

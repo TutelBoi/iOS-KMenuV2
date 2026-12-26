@@ -233,6 +233,7 @@ static HK gHK[] = {
 };
 
 static int hooksEnsure(int flag) {
+    if (flag == F_CAM) return 0;   /* camera features are driven directly (see camLoopTick), no code patching */
     if (!il2cppReady()) return 0;
     if (!hookEngine()) return -1;
     int ok = 0;
@@ -260,7 +261,7 @@ static int hooksDone(void) {
 }
 
 /* Does any currently-enabled feature still wait for a hook? */
-static BOOL hookWanted(int f, BOOL camOn) { return fl[f] || (f == F_CAM && camOn); }
+static BOOL hookWanted(int f, BOOL camOn) { return fl[f]; }
 
 /* Every ~second: retry hooks that are enabled but not installed yet (e.g. JIT turned on later). */
 static void hooksRetry(BOOL camOn) {

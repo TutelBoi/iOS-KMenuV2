@@ -294,6 +294,111 @@ static void camPost(void *self) {
     }
 }
 
+
+/* ---------- direct camera control (no code patching) ----------
+   The game's CameraController is paused (Behaviour.enabled = false) while a camera feature is on,
+   so nothing overwrites the camera. A display link then sets position / rotation every frame. */
+static BOOL gCamLoopCtl = NO;
+static void *gCamCtlObj = NULL;
+static float gCamBaseOff[3];
+static BOOL gCamBaseHave = NO;
+
+static BOOL camNeedCtl(void) {
+    return gFreecam || gFirstPerson || gCamRot || gCamPosOn || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2];
+}
+
+static void camSetEnabled(void *obj, BOOL on) {
+    void *m = meth("UnityEngine", "Behaviour", "set_enabled", 1);
+    bool v = on;
+    void *a[1] = { &v };
+    callOK(m, obj, a);
+}
+
+static void *camPickController(void) {
+    void *k = cls("SYBO.Subway", "CameraController");
+    if (!k) return NULL;
+    uint64_t len;
+    void **items = findAll(k, &len);
+    for (uint64_t i = 0; i < len; i++)
+        if (items[i] && objActive(items[i])) return items[i];
+    return NULL;
+}
+
+static void camLoopRelease(void) {
+    if (gCamLoopCtl && gCamCtlObj) camSetEnabled(gCamCtlObj, YES);
+    gCamLoopCtl = NO;
+    gCamCtlObj = NULL;
+    gCamBaseHave = NO;
+}
+
+static void camEspTick(void) {
+    if (gEspOn && gEspView) {
+        FZDot dots[ESP_MAX];
+        int n = espProject(dots);
+        gEspDrawn = n;
+        [gEspView setDots:dots count:n];
+    }
+}
+
+static void camLoopTick(void) {
+    BOOL need = camNeedCtl();
+    if (!need && !gEspOn) { if (gCamLoopCtl) camLoopRelease(); return; }
+    if (!il2cppReady() || !unityInit()) return;
+    if (!need) { if (gCamLoopCtl) camLoopRelease(); camEspTick(); return; }
+    static int refresh = 0;
+    if (!gCamCtlObj || (++refresh % 120) == 0) {
+        void *c = camPickController();
+        if (c != gCamCtlObj) {
+            if (gCamLoopCtl && gCamCtlObj) camSetEnabled(gCamCtlObj, YES);
+            gCamCtlObj = c;
+            gCamLoopCtl = NO;
+            gCamBaseHave = NO;
+        }
+    }
+    if (!gCamCtlObj) return;
+    void *ctr = callM(mGetTr, gCamCtlObj, NULL);
+    if (!ctr) { gCamCtlObj = NULL; gCamLoopCtl = NO; gCamBaseHave = NO; return; }   /* object is gone */
+    static void *mGetLP;
+    if (!mGetLP) mGetLP = meth("UnityEngine", "Transform", "get_localPosition", 0);
+    static void *mSetLP2;
+    if (!mSetLP2) mSetLP2 = meth("UnityEngine", "Transform", "set_localPosition", 1);
+    void *mo = cachedMotor();
+    float pp[3];
+    BOOL have = mo && motorPos(mo, pp);
+    if (!gCamLoopCtl) {
+        float *lp = vec3Of(callM(mGetLP, ctr, NULL));
+        if (lp && have) { for (int i = 0; i < 3; i++) gCamBaseOff[i] = lp[i] - pp[i]; gCamBaseHave = YES; }
+        camSetEnabled(gCamCtlObj, NO);
+        gCamLoopCtl = YES;
+    }
+    gCamHookCalls++;
+    if ((gCamHookCalls % 30) == 0) camSetEnabled(gCamCtlObj, NO);   /* in case the game switched it back on */
+    /* keep following the player when no feature positions the camera itself */
+    if (!(gFreecam || gCamPosOn || gFirstPerson) && gCamBaseHave && have) {
+        float v[3] = { pp[0] + gCamBaseOff[0], pp[1] + gCamBaseOff[1], pp[2] + gCamBaseOff[2] };
+        void *a[1] = { v };
+        callOK(mSetLP2, ctr, a);
+    }
+    camApplyAnnette(gCamCtlObj);
+    camEspTick();
+}
+
+@interface FZCamLoop : NSObject
+- (void)step:(CADisplayLink *)l;
+@end
+@implementation FZCamLoop
+- (void)step:(CADisplayLink *)l { camLoopTick(); }
+@end
+
+static void camLoopStart(void) {
+    static CADisplayLink *link;
+    static FZCamLoop *target;
+    if (link) return;
+    target = [FZCamLoop new];
+    link = [CADisplayLink displayLinkWithTarget:target selector:@selector(step:)];
+    [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
 static void h_CamGameplay(void *a, void *b, void *c, void *d) {
     crumbN("cam hook: game camera code, call #%d", gCamHookCalls + 1);
     o_CamGameplay(a, b, c, d);
