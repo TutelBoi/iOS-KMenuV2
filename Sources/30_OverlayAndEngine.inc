@@ -210,7 +210,7 @@ static void crumbInit(void) {
         pwrite(fd, blank, 95, 192);
     }
     gCrumbFd = fd;
-    crashInstall();
+    /* crashInstall() is intentionally not called: signal handlers at startup were not worth the risk */
     crumbWrite("clean exit");
     void (^clean)(NSNotification *) = ^(NSNotification *n2) { crumbWrite("clean exit"); gCrumbLast = NULL; };
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:clean];
@@ -272,7 +272,7 @@ static void crashHandler(int sig, siginfo_t *si, void *uc) {
     if (!(o->sa_flags & SA_SIGINFO) && o->sa_handler && o->sa_handler != SIG_DFL && o->sa_handler != SIG_IGN) { o->sa_handler(sig); return; }
     signal(sig, SIG_DFL);
 }
-static void crashInstall(void) {
+__attribute__((unused)) static void crashInstall(void) {
     if (gCrashInstalled) return;
     gCrashInstalled = YES;
     static char altStack[65536];

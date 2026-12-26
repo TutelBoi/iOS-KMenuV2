@@ -1504,15 +1504,21 @@ static id themed(id v, NSString *role) { ((UIView *)v).accessibilityIdentifier =
     [self beginPage];
     [self note:@"Hooks need JIT enabled (SideStore / JitStreamer) or Substrate / ElleKit" key:@"mods"];
     {
-        UILabel *cl = [self note:[NSString stringWithFormat:@"Last run: %s", crumbPrev()] key:@"crumb"];
+        UILabel *cl = [self note:@"Last run: ..." key:@"crumb"];
         cl.adjustsFontSizeToFitWidth = YES;
         cl.minimumScaleFactor = 0.55f;
-        UILabel *il = [self note:[NSString stringWithFormat:@"Hook info: %s", crumbInfoText()] key:@"hookinfo"];
+        UILabel *il = [self note:@"Hook info: ..." key:@"hookinfo"];
         il.adjustsFontSizeToFitWidth = YES;
         il.minimumScaleFactor = 0.5f;
-        UILabel *xl = [self note:[NSString stringWithFormat:@"Crash: %s", crashPrevText()] key:@"crashinfo"];
+        UILabel *xl = [self note:@"Crash: ..." key:@"crashinfo"];
         xl.adjustsFontSizeToFitWidth = YES;
         xl.minimumScaleFactor = 0.45f;
+        /* read the log file a few seconds after start, never during loading */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self st:@"crumb" set:[NSString stringWithFormat:@"Last run: %s", crumbPrev()]];
+            [self st:@"hookinfo" set:[NSString stringWithFormat:@"Hook info: %s", crumbInfoText()]];
+            [self st:@"crashinfo" set:[NSString stringWithFormat:@"Crash: %s", crashPrevText()]];
+        });
     }
     [self section:@"GOD MODE"];
     [self modSwitch:@"God V1 (no impacts)" flag:F_GOD1];
