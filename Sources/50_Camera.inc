@@ -125,12 +125,15 @@ static void camResetSettings(void) {
     callOK(meth("UnityEngine", "Camera", "set_renderingPath", 1), cam, a2);
 }
 
+static float railConfigWidth(void);   /* defined in the menu file */
+
 static void camApplyAnnette(void *self) {
     crumb("cam: get transform");
     void *ctr = callM(mGetTr, self, NULL);
     void *mSetLP = meth("UnityEngine", "Transform", "set_localPosition", 1);
     void *mSetRot = meth("UnityEngine", "Transform", "set_rotation", 1);
-    if (!ctr || !mSetLP || !mSetRot) return;
+    void *mSetPos = meth("UnityEngine", "Transform", "set_position", 1);   /* world space */
+    if (!ctr || !mSetLP || !mSetRot || !mSetPos) return;
     crumb("cam: fields");
     static void *fCam, *fShakeL, *fShakeP, *fTilt;
     if (!fCam) {
@@ -168,7 +171,7 @@ static void camApplyAnnette(void *self) {
             eulerQ3(gFcPitch, gFcYaw, 0, q);
             void *a1[1] = { gFcPos };
             void *a2[1] = { q };
-            callOK(mSetLP, ctr, a1);
+            callOK(mSetPos, ctr, a1);
             callOK(mSetRot, ctr, a2);
         }
         camBend(0, 0);
@@ -179,7 +182,7 @@ static void camApplyAnnette(void *self) {
     if (gCamPosOn && have) {
         float v[3] = { pp[0] + gCamOff[0], pp[1] + gCamOff[1], pp[2] + gCamOff[2] };
         void *a[1] = { v };
-        callOK(mSetLP, ctr, a);
+        callOK(mSetPos, ctr, a);
     }
     crumb("cam: motor / position");
     BOOL rotNow = gCamRot;
@@ -208,9 +211,20 @@ static void camApplyAnnette(void *self) {
         callOK(mSetRot, ctr, a);
     }
     if (gFirstPerson && have) {
-        float v[3] = { pp[0] + gFpOff[0], pp[1] + gFpOff[1], pp[2] + gFpOff[2] };
+        float off[3] = { gFpOff[0], gFpOff[1], gFpOff[2] };
+        if (off[0] == 0 && off[1] == 10 && off[2] == -180) {      /* untouched defaults: place the camera at head height */
+            float w = railConfigWidth();
+            if (w <= 0) w = 50.f;
+            off[0] = 0; off[1] = w * 0.75f; off[2] = w * 0.2f;
+        }
+        float v[3] = { pp[0] + off[0], pp[1] + off[1], pp[2] + off[2] };
         void *a[1] = { v };
-        callOK(mSetLP, ctr, a);
+        callOK(mSetPos, ctr, a);
+        if (!rotNow) {                                             /* look straight down the track */
+            float lq[4] = { 0, 0, 0, 1 };
+            void *qa[1] = { lq };
+            callOK(mSetRot, ctr, qa);
+        }
     }
     void *cam = NULL;
     crumb("cam: camera settings");
@@ -412,7 +426,7 @@ static void h_CamLate(void *a, void *b, void *c, void *d) {
     camPost(a);
 }
 
-static uint32_t gFpR[48];
+static uint32_t gFpR[160];
 static int gFpN = 0;
 
 static void fpRestore(void) {
@@ -428,17 +442,53 @@ static void fpRestore(void) {
     gFpN = 0;
 }
 
+/* hide the renderers under every guard / dog so they can't be seen behind the camera */
+static void fpAddGuards(void) {
+    void *m = meth("UnityEngine", "Renderer", "set_enabled", 1);
+    void *kg = cls("SYBO.Subway", "GuardAndDogBehaviour");
+    void *kRend = cls("UnityEngine", "Renderer");
+    void *mGet = methP("UnityEngine", "GameObject", "GetComponentsInChildren", 2, "System.Type");
+    if (!m || !kg || !kRend || !mGet) return;
+    uint64_t glen;
+    void **gs = findAll(kg, &glen);
+    for (uint64_t gi = 0; gi < glen; gi++) {
+        void *go = gs[gi] ? callM(mGetGO, gs[gi], NULL) : NULL;
+        if (!go) continue;
+        bool inc = true;
+        void *ga[2] = { il2cpp_type_get_object(il2cpp_class_get_type(kRend)), &inc };
+        void *arr = callM(mGet, go, ga);
+        if (!arr) continue;
+        uint64_t len = *(uint64_t *)((char *)arr + 0x18);
+        void **rs = (void **)((char *)arr + 0x20);
+        for (uint64_t i = 0; i < len && gFpN < 160; i++) {
+            void *r = rs[i];
+            if (!r) continue;
+            BOOL known = NO;
+            for (int k = 0; k < gFpN && !known; k++) if (il2cpp_gchandle_get_target(gFpR[k]) == r) known = YES;
+            if (known) continue;
+            const char *cn = il2cpp_class_get_name(il2cpp_object_get_class(r));
+            if (cn && (strstr(cn, "Particle") || strstr(cn, "Trail") || strstr(cn, "Line"))) continue;
+            bool f = false;
+            void *a[1] = { &f };
+            callOK(m, r, a);
+            gFpR[gFpN++] = il2cpp_gchandle_new(r, 0);
+        }
+    }
+}
+
 static void fpHide(void) {
     if (!il2cppReady() || !unityInit()) return;
     void *m = meth("UnityEngine", "Renderer", "set_enabled", 1);
     if (!m) return;
     bool f = false;
     void *a[1] = { &f };
+    static int scan = 0;
     if (gFpN > 0) {
         for (int i = 0; i < gFpN; i++) {
             void *r = il2cpp_gchandle_get_target(gFpR[i]);
             if (r) callOK(m, r, a);
         }
+        if ((++scan % 60) == 0) fpAddGuards();   /* new guards appear during a run */
         return;
     }
     void *tr = modelTr();
@@ -452,7 +502,7 @@ static void fpHide(void) {
     if (!arr) return;
     uint64_t len = *(uint64_t *)((char *)arr + 0x18);
     void **rs = (void **)((char *)arr + 0x20);
-    for (uint64_t i = 0; i < len && gFpN < 48; i++) {
+    for (uint64_t i = 0; i < len && gFpN < 160; i++) {
         void *r = rs[i];
         if (!r) continue;
         const char *cn = il2cpp_class_get_name(il2cpp_object_get_class(r));
@@ -460,5 +510,6 @@ static void fpHide(void) {
         callOK(m, r, a);
         gFpR[gFpN++] = il2cpp_gchandle_new(r, 0);
     }
+    fpAddGuards();
 }
 
