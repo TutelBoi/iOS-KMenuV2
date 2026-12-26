@@ -210,7 +210,7 @@ static void crumbInit(void) {
         pwrite(fd, blank, 95, 192);
     }
     gCrumbFd = fd;
-    /* crashInstall() is intentionally not called: signal handlers at startup were not worth the risk */
+    crashInstall();
     crumbWrite("clean exit");
     void (^clean)(NSNotification *) = ^(NSNotification *n2) { crumbWrite("clean exit"); gCrumbLast = NULL; };
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:clean];
@@ -272,7 +272,7 @@ static void crashHandler(int sig, siginfo_t *si, void *uc) {
     if (!(o->sa_flags & SA_SIGINFO) && o->sa_handler && o->sa_handler != SIG_DFL && o->sa_handler != SIG_IGN) { o->sa_handler(sig); return; }
     signal(sig, SIG_DFL);
 }
-__attribute__((unused)) static void crashInstall(void) {
+static void crashInstall(void) {
     if (gCrashInstalled) return;
     gCrashInstalled = YES;
     static char altStack[65536];
@@ -513,30 +513,6 @@ static BOOL jitPatch(uintptr_t addr, const void *data, size_t len) {
     return YES;
 }
 
-/* 4 KB-aligned veneer slots for the 8-byte ADRP+BR patch (reaches +-4 GB) */
-static JitPool gVen[16];
-static int gVenN = 0;
-static BOOL jitPageNear(uintptr_t a, uintptr_t t) {
-    intptr_t pg = ((intptr_t)a >> 12) - ((intptr_t)t >> 12);
-    return pg > -0xF0000 && pg < 0xF0000;
-}
-static void *jitVeneerPage(uintptr_t t) {
-    for (int i = 0; i < gVenN; i++) {
-        JitPool *p = &gVen[i];
-        if (p->used >= p->size) continue;
-        uintptr_t a = p->base + p->used;
-        if (jitPageNear(a, t)) { p->used += 0x1000; return (void *)a; }
-    }
-    for (int tries = 0; tries < 4 && gVenN < 16; tries++) {
-        uintptr_t b = jitChunk(0);
-        if (!b || (b & 0xFFF)) break;
-        JitPool *p = &gVen[gVenN++];
-        p->base = b; p->used = 0; p->size = JIT_CHUNK;
-        if (jitPageNear(b, t)) { p->used = 0x1000; return (void *)b; }
-    }
-    return NULL;
-}
-
 /* Same contract as MSHookFunction(symbol, replace, &original). */
 static void jitHook(void *sym, void *rep, void **res) {
     *res = NULL;
@@ -547,8 +523,7 @@ static void jitHook(void *sym, void *rep, void **res) {
     uint32_t *tr = (uint32_t *)jitAlloc(160, 0);
     uint32_t *vn = (uint32_t *)jitAlloc(16, t);        /* NULL => long patch */
     if (!tr) { gJitErr = "no executable memory (is JIT enabled?)"; return; }
-    uint32_t *vp = vn ? NULL : (uint32_t *)jitVeneerPage(t);   /* NULL => long patch */
-    int disp = vn ? 1 : (vp ? 2 : 4);
+    int disp = vn ? 1 : 4;
     int n = 0;
     for (int i = 0; i < disp; i++) {
         if (!jitReloc(code[i], t + 4 * (uintptr_t)i, tr, &n)) {
@@ -568,20 +543,10 @@ static void jitHook(void *sym, void *rep, void **res) {
         int64_t off = ((int64_t)(intptr_t)vn - (int64_t)t) / 4;
         patch[0] = 0x14000000u | ((uint32_t)off & 0x3FFFFFFu);
         plen = 4;
-    } else if (vp) {
-        vp[0] = 0x58000050u; vp[1] = 0xD61F0200u;
-        uint64_t r = (uint64_t)(uintptr_t)rep;
-        memcpy(&vp[2], &r, 8);
-        sys_icache_invalidate(vp, 16);
-        int64_t pg = ((int64_t)(intptr_t)vp >> 12) - ((int64_t)t >> 12);
-        uint32_t im = (uint32_t)pg & 0x1FFFFFu;
-        patch[0] = 0x90000000u | ((im & 3u) << 29) | ((im >> 2) << 5) | 16u;   /* ADRP X16, veneer page */
-        patch[1] = 0xD61F0200u;                                                  /* BR X16 */
-        plen = 8;
     } else {
         plen = 16;
     }
-    if (!vn && !vp) {
+    if (!vn) {
         /* absolute jump written in place: LDR/BR at t, quad at t+8 */
         patch[0] = 0x58000050u; patch[1] = 0xD61F0200u;
         uint64_t r = (uint64_t)(uintptr_t)rep;
@@ -589,7 +554,7 @@ static void jitHook(void *sym, void *rep, void **res) {
     }
     {
         char ib[96];
-        snprintf(ib, sizeof ib, "%s %s%c %08X %08X %08X %08X", gJitName, vn ? "near" : (vp ? "ADRP" : "FAR"), gJitMemKind,
+        snprintf(ib, sizeof ib, "%s %s%c %08X %08X %08X %08X", gJitName, vn ? "near" : "FAR", gJitMemKind,
                  code[0], code[1], code[2], code[3]);
         crumbInfo(ib);
     }
