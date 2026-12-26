@@ -212,7 +212,9 @@ static void camApplyAnnette(void *self) {
     }
     if (gFirstPerson && have) {
         float off[3] = { gFpOff[0], gFpOff[1], gFpOff[2] };
-        if (off[0] == 0 && off[1] == 10 && off[2] == -180) {      /* untouched defaults: place the camera at head height */
+        if (off[0] == 0 && off[1] == 10 && off[2] == -180 && gFpEyeHave) {   /* untouched defaults: use the measured eye position */
+            off[0] = gFpEye[0]; off[1] = gFpEye[1]; off[2] = gFpEye[2];
+        } else if (off[0] == 0 && off[1] == 10 && off[2] == -180) {
             float w = railConfigWidth();
             if (w <= 0) w = 50.f;
             off[0] = 0; off[1] = w * 0.75f; off[2] = w * 0.2f;
@@ -427,6 +429,8 @@ static void h_CamLate(void *a, void *b, void *c, void *d) {
 }
 
 static uint32_t gFpR[160];
+static float gFpEye[3];          /* eye position relative to the motor, measured from the model */
+static BOOL gFpEyeHave = NO;
 static int gFpN = 0;
 
 static void fpRestore(void) {
@@ -440,6 +444,41 @@ static void fpRestore(void) {
         il2cpp_gchandle_free(gFpR[i]);
     }
     gFpN = 0;
+    gFpEyeHave = NO;
+}
+
+/* hide every renderer under a game object (skips particles / trails / lines); returns how many were added */
+static void fpHideTree(void *go) {
+    void *m = meth("UnityEngine", "Renderer", "set_enabled", 1);
+    void *kRend = cls("UnityEngine", "Renderer");
+    void *mGet = methP("UnityEngine", "GameObject", "GetComponentsInChildren", 2, "System.Type");
+    if (!go || !m || !kRend || !mGet) return;
+    bool inc = true;
+    void *ga[2] = { il2cpp_type_get_object(il2cpp_class_get_type(kRend)), &inc };
+    void *arr = callM(mGet, go, ga);
+    if (!arr) return;
+    uint64_t len = *(uint64_t *)((char *)arr + 0x18);
+    void **rs = (void **)((char *)arr + 0x20);
+    for (uint64_t i = 0; i < len && gFpN < 160; i++) {
+        void *r = rs[i];
+        if (!r) continue;
+        BOOL known = NO;
+        for (int k = 0; k < gFpN && !known; k++) if (il2cpp_gchandle_get_target(gFpR[k]) == r) known = YES;
+        if (known) continue;
+        const char *cn = il2cpp_class_get_name(il2cpp_object_get_class(r));
+        if (cn && (strstr(cn, "Particle") || strstr(cn, "Trail") || strstr(cn, "Line"))) continue;
+        bool f = false;
+        void *a[1] = { &f };
+        callOK(m, r, a);
+        gFpR[gFpN++] = il2cpp_gchandle_new(r, 0);
+    }
+}
+
+/* the character's whole object tree also holds its blob shadow and props */
+static void fpAddRoot(void) {
+    void *mo = cachedMotor();
+    void *go = mo ? callM(mGetGO, mo, NULL) : NULL;
+    fpHideTree(go);
 }
 
 /* hide the renderers under every guard / dog so they can't be seen behind the camera */
@@ -488,7 +527,7 @@ static void fpHide(void) {
             void *r = il2cpp_gchandle_get_target(gFpR[i]);
             if (r) callOK(m, r, a);
         }
-        if ((++scan % 60) == 0) fpAddGuards();   /* new guards appear during a run */
+        if ((++scan % 60) == 0) { fpAddRoot(); fpAddGuards(); }   /* new guards appear during a run */
         return;
     }
     void *tr = modelTr();
@@ -502,14 +541,38 @@ static void fpHide(void) {
     if (!arr) return;
     uint64_t len = *(uint64_t *)((char *)arr + 0x18);
     void **rs = (void **)((char *)arr + 0x20);
+    void *mBounds = meth("UnityEngine", "Renderer", "get_bounds", 0);
+    float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+    BOOL gotB = NO;
     for (uint64_t i = 0; i < len && gFpN < 160; i++) {
         void *r = rs[i];
         if (!r) continue;
         const char *cn = il2cpp_class_get_name(il2cpp_object_get_class(r));
         if (cn && (strstr(cn, "Particle") || strstr(cn, "Trail") || strstr(cn, "Line"))) continue;
+        void *bx = mBounds ? callM(mBounds, r, NULL) : NULL;
+        if (bx) {
+            float *bf = (float *)((char *)bx + 0x10);   /* center xyz, extents xyz */
+            for (int k = 0; k < 3; k++) {
+                if (bf[k] - bf[3 + k] < lo[k]) lo[k] = bf[k] - bf[3 + k];
+                if (bf[k] + bf[3 + k] > hi[k]) hi[k] = bf[k] + bf[3 + k];
+            }
+            gotB = YES;
+        }
         callOK(m, r, a);
         gFpR[gFpN++] = il2cpp_gchandle_new(r, 0);
     }
+    void *mo0 = cachedMotor();
+    float mp[3];
+    if (gotB && mo0 && motorPos(mo0, mp)) {
+        float h = hi[1] - lo[1];
+        if (h > 0 && h < 100000.f) {
+            gFpEye[0] = (lo[0] + hi[0]) * 0.5f - mp[0];
+            gFpEye[1] = hi[1] - 0.12f * h - mp[1];          /* just below the top of the head */
+            gFpEye[2] = (lo[2] + hi[2]) * 0.5f - mp[2] + 0.1f * h;   /* a little ahead of the face */
+            gFpEyeHave = YES;
+        }
+    }
+    fpAddRoot();
     fpAddGuards();
 }
 
