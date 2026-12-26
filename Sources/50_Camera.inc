@@ -373,12 +373,11 @@ static void camLoopTick(void) {
     }
     gCamHookCalls++;
     if ((gCamHookCalls % 30) == 0) camSetEnabled(gCamCtlObj, NO);   /* in case the game switched it back on */
-    /* keep following the player when no feature positions the camera itself */
-    if (!(gFreecam || gCamPosOn || gFirstPerson) && gCamBaseHave && have) {
-        float v[3] = { pp[0] + gCamBaseOff[0], pp[1] + gCamBaseOff[1], pp[2] + gCamBaseOff[2] };
-        void *a[1] = { v };
-        callOK(mSetLP2, ctr, a);
-    }
+    /* The game's camera script is paused, so run its own per-frame update ourselves.
+       That keeps the game's normal follow / centering; our features are applied on top of it. */
+    static void *mUpd;
+    if (!mUpd) mUpd = il2cpp_class_get_method_from_name(il2cpp_object_get_class(gCamCtlObj), "UpdateGameplay", 0);
+    if (mUpd) callOK(mUpd, gCamCtlObj, NULL);
     camApplyAnnette(gCamCtlObj);
     camEspTick();
 }
